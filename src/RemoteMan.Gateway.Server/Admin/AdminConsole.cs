@@ -641,9 +641,31 @@ public sealed partial class AdminConsole
         h["X-Content-Type-Options"] = "nosniff";
         h["Referrer-Policy"] = "no-referrer";
         h["X-Frame-Options"] = "DENY";
-        h.CacheControl = file.EndsWith(".html") ? "no-store" : "public, max-age=300";
+        if (file.EndsWith(".html"))
+        {
+            // Pages name their assets with a stamp of this build, so a browser never keeps an older console's script.
+            h.CacheControl = "no-store";
+            using var reader = new StreamReader(stream);
+            var html = System.Text.RegularExpressions.Regex.Replace(reader.ReadToEnd(), "(assets/[A-Za-z0-9_.-]+)\"", $"$1?v={AssetStamp.Value}\"");
+            return Results.Text(html, type);
+        }
+        h.CacheControl = "public, max-age=300";
         return Results.Stream(stream, type);
     }
+
+    private static readonly Lazy<string> AssetStamp = new(() =>
+    {
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        foreach (var name in Self.GetManifestResourceNames().Order())
+        {
+            using var s = Self.GetManifestResourceStream(name)!;
+            var bytes = new MemoryStream();
+            s.CopyTo(bytes);
+            sha.TransformBlock(bytes.GetBuffer(), 0, (int)bytes.Length, null, 0);
+        }
+        sha.TransformFinalBlock([], 0, 0);
+        return Convert.ToHexString(sha.Hash!)[..10].ToLowerInvariant();
+    });
 }
 
 /// <summary>Slows down guessing: five failures in 15 minutes lock a key (an address, a name) for 30 s, doubling up to 15 minutes.</summary>

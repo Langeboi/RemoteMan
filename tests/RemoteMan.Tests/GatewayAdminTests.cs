@@ -257,8 +257,11 @@ public sealed class GatewayAdminTests : IAsyncLifetime
         var r = await _http.GetAsync("rmrelay/");
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
         Assert.Contains("script-src 'self'", r.Headers.GetValues("Content-Security-Policy").Single());
-        Assert.Equal(HttpStatusCode.OK, (await _http.GetAsync("rmrelay/assets/app.js")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await _http.GetAsync("enroll")).StatusCode);
+        var html = await r.Content.ReadAsStringAsync();
+        var script = System.Text.RegularExpressions.Regex.Match(html, "assets/app\\.js\\?v=[0-9a-f]{10}\"").Value.TrimEnd('"');
+        Assert.NotEmpty(script);                                    // a new build's script is never taken from the browser's cache
+        Assert.Equal(HttpStatusCode.OK, (await _http.GetAsync("rmrelay/" + script)).StatusCode);
+        Assert.Contains("?v=", await _http.GetStringAsync("enroll"));
         Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync("rmrelay/assets/..%2Frelay.json")).StatusCode);
     }
 
