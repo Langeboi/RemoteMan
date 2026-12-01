@@ -18,6 +18,13 @@ public sealed class SiteRecord
     /// connector's own ALLOW counts. When set, a connector opens only what both this and its own ALLOW allow.
     /// </summary>
     public string? Resources { get; set; }
+    /// <summary>
+    /// DNS servers on the site's network that its connectors ask first for the names RemoteMan opens (empty: the
+    /// connector machine's own DNS). Lets internal names such as sso.corp.local resolve through the gateway.
+    /// </summary>
+    public List<string> DnsServers { get; set; } = [];
+    /// <summary>Domains tried for short names ("sso" → "sso.corp.local"), in order.</summary>
+    public List<string> SearchDomains { get; set; } = [];
     /// <summary>One token per connector added from the console, so each can be revoked on its own.</summary>
     public List<ConnectorToken> ConnectorTokens { get; set; } = [];
     /// <summary>Every connector that has served this site, for the console (online state lives in <see cref="Relay"/>).</summary>
@@ -226,6 +233,24 @@ public sealed class RelayStore
             var s = Find(d.Sites, name) ?? throw new ArgumentException($"No site called {name}.");
             s.Description = Clean(description, 200);
             s.Resources = string.IsNullOrWhiteSpace(resources) ? null : AllowList.Normalize(resources);
+        });
+    }
+
+    /// <summary>Sets the site's DNS servers and search domains (throws <see cref="FormatException"/> on a bad entry).</summary>
+    public void UpdateSiteDns(string name, IEnumerable<string> servers, IEnumerable<string> domains)
+    {
+        var s1 = servers.Select(x => x.Trim()).Where(x => x.Length > 0).Distinct().Take(4).ToList();
+        foreach (var x in s1)
+            if (SiteDns.Server(x) is null) throw new FormatException($"DNS server {x} isn't an IP address.");
+        var d1 = domains.Select(x => x.Trim().Trim('.').ToLowerInvariant()).Where(x => x.Length > 0).Distinct().Take(8).ToList();
+        foreach (var x in d1)
+            if (x.Length > 200 || !x.Split('.').All(l => l.Length is > 0 and <= 63 && l.All(c => char.IsAsciiLetterOrDigit(c) || c == '-')))
+                throw new FormatException($"Search domain {x} isn't a domain name.");
+        Update(d =>
+        {
+            var s = Find(d.Sites, name) ?? throw new ArgumentException($"No site called {name}.");
+            s.DnsServers = s1;
+            s.SearchDomains = d1;
         });
     }
 

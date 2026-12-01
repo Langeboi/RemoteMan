@@ -36,6 +36,7 @@ public sealed class Connector
     private readonly string _keyHeader;
     private int _active;
     private AllowList? _siteAllow;
+    private SiteDns? _siteDns;
 
     public Connector(ConnectorOptions options)
     {
@@ -144,6 +145,14 @@ public sealed class Connector
             var id = line[5..].Trim();
             _ = Task.Run(() => ServeTunnelAsync(id, ct), ct);
         }
+        else if (line.StartsWith("dns ", StringComparison.Ordinal))
+        {
+            var next = SiteDns.Parse(line[4..]);
+            var before = Volatile.Read(ref _siteDns)?.ToString();
+            Volatile.Write(ref _siteDns, next);
+            if (before != next?.ToString())
+                _o.Log(next is null ? "The site has no DNS settings on the relay; this machine's DNS answers" : $"Site DNS from the relay: {next}");
+        }
         else if (line.StartsWith("allow", StringComparison.Ordinal))
         {
             var spec = line[5..].Trim();
@@ -219,9 +228,12 @@ public sealed class Connector
             IPAddress[] addresses;
             try
             {
-                addresses = IPAddress.TryParse(host, out var literal) ? [literal] : await Dns.GetHostAddressesAsync(host, ct);
+                addresses = IPAddress.TryParse(host, out var literal) ? [literal]
+                    : Volatile.Read(ref _siteDns) is { } dns ? await dns.ResolveAsync(host, ct)
+                    : await Dns.GetHostAddressesAsync(host, ct);
             }
-            catch (SocketException) { errors.Add($"{t}: no such host on the connector's network"); continue; }
+            catch (SocketException) { addresses = []; }
+            if (addresses.Length == 0) { errors.Add($"{t}: no such host on the connector's network"); continue; }
             var allowed = addresses.Where(a => _o.Allow.Allows(a, port)).ToList();
             if (allowed.Count == 0) { errors.Add($"{t}: not allowed by the connector (ALLOW={_o.Allow})"); continue; }
             var site = SiteAllow;

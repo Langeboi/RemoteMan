@@ -359,6 +359,13 @@
             <p class="muted" style="font-size:12.5px">Connectors open only these addresses and ports (and only what their own ALLOW also allows).</p>`
             : `<p class="muted">Not limited here: each connector opens what its own <code>ALLOW</code> allows (all private ranges unless it was set). Add resources to narrow it from here, e.g. <code>10.20.0.0/16</code> or <code>10.20.5.10:3389</code>.</p>`}
         </div></div>
+        <div class="card"><div class="ch"><h2>DNS</h2><button class="b sm" data-act="edit-site" data-site="${n}">Edit</button></div><div class="cb">
+          ${(x.dnsServers || []).length || (x.searchDomains || []).length
+            ? `<div style="margin-bottom:6px"><span class="muted">Servers</span> ${(x.dnsServers || []).length ? x.dnsServers.map(esc).join(', ') : 'the connector machine\'s own'}</div>
+               <div style="margin-bottom:6px"><span class="muted">Search domains</span> ${(x.searchDomains || []).length ? x.searchDomains.map(esc).join(', ') : 'none'}</div>
+               <p class="muted" style="font-size:12.5px">Connectors look up the names RemoteMan opens here first, so internal names such as an SSO server resolve through the gateway.</p>`
+            : `<p class="muted">Connectors use their own machine's DNS. Set your internal DNS servers here if names like <code>sso.corp.local</code> don't resolve through the gateway.</p>`}
+        </div></div>
         <div class="card"><div class="ch"><h2>Recent activity</h2><a class="b sm ghost" href="#/activity" data-act="activity-for" data-site="${n}">All</a></div><div class="cb flush">${feed(siteActivity(x.name))}</div></div>
       </div><div class="stack">
         <div class="card"><div class="ch"><h2>Access<span class="sub">${plural(access.length, 'device')}</span></h2><button class="b sm" data-act="invite" data-site="${n}">Invite</button></div><div class="cb flush">
@@ -921,11 +928,15 @@
         <div class="field"><label for="sd">Description</label><input id="sd" value="${esc(st.description || '')}" maxlength="200"></div>
         <div class="field"><label for="sr">Resources</label><textarea id="sr" rows="5" placeholder="10.20.0.0/16&#10;192.168.1.10&#10;10.20.5.0/24:22|3389">${esc((st.resourceRules || []).join('\n'))}</textarea>
           <span class="hint">What this site's connectors may open: addresses, ranges, and <code>:port|port</code> to limit ports. One per line. Connectors open only what both this list and their own ALLOW allow. Leave empty to let each connector's ALLOW decide.</span>
-          <div class="row" style="margin-top:4px"><button class="b sm" type="button" data-act="preset" data-v="private">All private ranges</button><button class="b sm" type="button" data-act="preset" data-v="">Clear</button></div></div>`,
+          <div class="row" style="margin-top:4px"><button class="b sm" type="button" data-act="preset" data-v="private">All private ranges</button><button class="b sm" type="button" data-act="preset" data-v="">Clear</button></div></div>
+        <div class="field"><label for="sdns">DNS servers</label><input id="sdns" value="${esc((st.dnsServers || []).join(', '))}" placeholder="10.20.0.10, 10.20.0.11">
+          <span class="hint">On the site's network. Connectors ask these first for the names RemoteMan opens (empty: the connector machine's own DNS).</span></div>
+        <div class="field"><label for="ssd">Search domains</label><input id="ssd" value="${esc((st.searchDomains || []).join(', '))}" placeholder="corp.local">
+          <span class="hint">Tried for short names, so <code>sso</code> finds <code>sso.corp.local</code>.</span></div>`,
       buttons: [{ label: 'Cancel' }, {
         label: 'Save', cls: 'pri', act: async () => {
           const res = $('#sr').value.split(/[\n,]+/).map(x => x.trim()).filter(Boolean).join(', ');
-          await api('PUT', `/sites/${enc(name)}`, { description: $('#sd').value, resources: res || null });
+          await api('PUT', `/sites/${enc(name)}`, { description: $('#sd').value, resources: res || null, dnsServers: $('#sdns').value, searchDomains: $('#ssd').value });
           toast(res ? 'Saved. Online connectors use the new resources now.' : 'Saved.');
           refresh();
         },
