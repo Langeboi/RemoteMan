@@ -353,10 +353,120 @@ public sealed class GatewayTests : IAsyncLifetime
         Assert.Equal(2, lab.Keys.Count);
         Assert.Equal($"127.0.0.1:{EchoPort}", await client.ProbeAsync("lab", [$"127.0.0.1:{EchoPort}"]));
     }
+
+    /// <summary>A tiny DNS server on loopback that knows only the given names (A records).</summary>
+    internal static UdpClient FakeDns(Dictionary<string, IPAddress> names)
+    {
+        var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                UdpReceiveResult r;
+                try { r = await udp.ReceiveAsync(); } catch { return; }
+                var q = r.Buffer;
+                var at = 12; var labels = new List<string>();
+                while (q[at] != 0) { labels.Add(System.Text.Encoding.ASCII.GetString(q, at + 1, q[at])); at += q[at] + 1; }
+                var qend = at + 5;
+                var type = (q[at + 1] << 8) | q[at + 2];
+                var hit = names.TryGetValue(string.Join('.', labels), out var ip) && type == 1;
+                var resp = new List<byte>(q[..qend]);
+                resp[2] = 0x81; resp[3] = (byte)(hit ? 0x80 : 0x83);           // response; NXDOMAIN when unknown
+                resp[6] = 0; resp[7] = (byte)(hit ? 1 : 0);
+                if (hit) resp.AddRange([0xC0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, .. ip!.GetAddressBytes()]);
+                try { var b = resp.ToArray(); await udp.SendAsync(b, b.Length, r.RemoteEndPoint); } catch { return; }
+            }
+        });
+        return udp;
+    }
+
+    private static async Task<string> ThroughProxy(int proxyPort, string target, string payload)
+    {
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync(IPAddress.Loopback, proxyPort);
+        var s = tcp.GetStream();
+        await s.WriteAsync(System.Text.Encoding.ASCII.GetBytes($"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n"));
+        var reader = new StreamReader(s, System.Text.Encoding.ASCII);
+        var status = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(20));
+        while (!string.IsNullOrEmpty(await reader.ReadLineAsync())) { }
+        if (status is null || !status.Contains(" 200")) return status ?? "(closed)";
+        await s.WriteAsync(System.Text.Encoding.ASCII.GetBytes(payload));
+        var buf = new char[payload.Length];
+        var got = 0;
+        while (got < buf.Length) { var n = await reader.ReadAsync(buf.AsMemory(got)).AsTask().WaitAsync(TimeSpan.FromSeconds(20)); if (n == 0) break; got += n; }
+        return new string(buf, 0, got);
+    }
+
+    [Fact]
+    public async Task Browser_tabs_reach_names_only_the_site_dns_knows()
+    {
+        using var dns = FakeDns(new() { ["echo.hh.local"] = IPAddress.Loopback });
+        _relay.Store.UpdateSiteDns("lab", [$"127.0.0.1:{((IPEndPoint)dns.Client.LocalEndPoint!).Port}"], ["hh.local"]);
+        await _relay.PushResourcesAsync("lab");
+        using var client = Client();
+        using var proxy = new GatewayWebProxy(client, "lab") { Override = () => true };   // through the gateway
+        string got = "";
+        for (var i = 0; i < 40 && got != "hello"; i++)                                      // the dns line reaches the connector shortly
+        {
+            got = await ThroughProxy(proxy.Port, $"echo:{EchoPort}", "hello");             // a short name gets the search domain
+            if (got != "hello") await Task.Delay(100);
+        }
+        Assert.Equal("hello", got);
+        Assert.Equal("hello", await ThroughProxy(proxy.Port, $"echo.hh.local:{EchoPort}", "hello"));
+        Assert.Contains(" 502", await ThroughProxy(proxy.Port, $"nothing.invalid:{EchoPort}", "x"));
+    }
+
+    [Fact]
+    public async Task Browser_tabs_go_direct_when_the_host_answers()
+    {
+        using var client = Client();
+        using var proxy = new GatewayWebProxy(client, "lab");
+        var direct = new List<bool>();
+        proxy.Used += d => { lock (direct) direct.Add(d); };
+        Assert.Equal("hi", await ThroughProxy(proxy.Port, $"127.0.0.1:{EchoPort}", "hi"));
+        lock (direct) Assert.Equal([true], direct);
+    }
 }
 
 public class GatewayUnitTests
 {
+    [Fact]
+    public void Site_dns_settings_parse_from_the_relay_line()
+    {
+        var d = SiteDns.Parse("10.0.0.10,10.0.0.11:5353 hh.local,corp.lan")!;
+        Assert.Equal([new IPEndPoint(IPAddress.Parse("10.0.0.10"), 53), new IPEndPoint(IPAddress.Parse("10.0.0.11"), 5353)], d.Servers);
+        Assert.Equal(["hh.local", "corp.lan"], d.SearchDomains);
+        Assert.Empty(SiteDns.Parse("- hh.local")!.Servers);
+        Assert.Null(SiteDns.Parse("- -"));
+    }
+
+    [Fact]
+    public async Task Site_dns_asks_its_servers_then_falls_back_to_the_machine()
+    {
+        using var server = GatewayTests.FakeDns(new() { ["sso.hh.local"] = IPAddress.Parse("10.9.8.7") });
+        var asked = new List<string>();
+        var dns = new SiteDns([(IPEndPoint)server.Client.LocalEndPoint!], ["hh.local"])
+        {
+            System = (n, _) => { lock (asked) asked.Add(n); return Task.FromResult(n == "public.example" ? [IPAddress.Parse("203.0.113.9")] : Array.Empty<IPAddress>()); },
+        };
+        Assert.Equal([IPAddress.Parse("10.9.8.7")], await dns.ResolveAsync("sso.hh.local", default));
+        Assert.Equal([IPAddress.Parse("10.9.8.7")], await dns.ResolveAsync("sso", default));
+        Assert.Empty(asked);
+        Assert.Equal([IPAddress.Parse("203.0.113.9")], await dns.ResolveAsync("public.example", default));
+        Assert.Empty(await dns.ResolveAsync("nope", default));
+        Assert.Equal([IPAddress.Parse("10.1.1.1")], await dns.ResolveAsync("10.1.1.1", default));
+    }
+
+    [Fact]
+    public void Relay_rejects_bad_dns_settings()
+    {
+        var store = new RelayStore(Path.Combine(Directory.CreateTempSubdirectory("rmgw").FullName, "r.json"));
+        store.AddSite("lab");
+        Assert.Throws<FormatException>(() => store.UpdateSiteDns("lab", ["dns.hh.local"], []));
+        Assert.Throws<FormatException>(() => store.UpdateSiteDns("lab", [], ["bad domain"]));
+        store.UpdateSiteDns("lab", ["10.0.0.10"], ["HH.local"]);
+    }
+
     [Fact]
     public void Invite_round_trips_and_rejects_junk()
     {

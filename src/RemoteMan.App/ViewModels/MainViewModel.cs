@@ -565,16 +565,30 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         // Off-site (the last connection to this site needed the gateway, the database's included): skip the
         // direct try and its timeout.
         var skipDirect = gateway is { } g0 && (g0.Always || GatewayService.Instance.PreferGateway(g0.Site));
+        // A browser tab on a gateway site keeps its real URL and goes through the site's web proxy, which reaches
+        // each host the pages ask for (an SSO server included) directly when it can, else through the site, where
+        // the connector looks the name up on its own network.
+        var webProxy = gateway is { } gp && (e.Kind == EntryKind.Proxmox
+                || e.Kind == EntryKind.Web && (e.Web?.Browser ?? BrowserKind.Embedded) == BrowserKind.Embedded)
+            ? GatewayService.Instance.WebProxy(gp.Site) : null;
         var result = skipDirect ? new ResolveResult(null, []) : await resolver.ResolveAsync(probe);
         if (result.Success && gateway is { } g1) GatewayService.Instance.RecordPath(g1.Site, direct: true);
         string? via = null;
         HostEndpoint? realHost = null;
         if (!result.Success && gateway is { } gw)
         {
-            if (await ThroughGatewayAsync(e, probe, gw.Site) is not { } tunnel) return;
-            result = new ResolveResult(tunnel.Local, result.Attempts);
-            via = tunnel.Via;
-            realHost = tunnel.Real;
+            if (webProxy is not null && probe.Endpoints.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x.Host)) is { } main)
+            {
+                result = new ResolveResult(main, []);
+                via = $"{main} via gateway {gw.Site}";
+            }
+            else
+            {
+                if (await ThroughGatewayAsync(e, probe, gw.Site) is not { } tunnel) return;
+                result = new ResolveResult(tunnel.Local, result.Attempts);
+                via = tunnel.Via;
+                realHost = tunnel.Real;
+            }
         }
         if (!result.Success && conn is { WaitUntilUp: true })
         {
@@ -643,9 +657,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         {
             EntryKind.Ssh or EntryKind.Telnet => new SshSessionViewModel(e, endpoint, cred, result.UsedFallback) { Via = via, KnownHostAs = realHost },
             EntryKind.Sftp or EntryKind.Ftp => new FilesSessionViewModel(e, endpoint, cred, result.UsedFallback) { Via = via },
-            EntryKind.Proxmox => new WebSessionViewModel(e, endpoint, cred, result.UsedFallback) { Via = via },
+            EntryKind.Proxmox => new WebSessionViewModel(e, endpoint, cred, result.UsedFallback) { Via = via, ProxyPort = webProxy?.Port, GatewaySite = webProxy?.Site },
             EntryKind.Rdp => new RdpSessionViewModel(e, endpoint, cred, result.UsedFallback) { GatewayCredential = GatewayLogin(e), Via = via },
-            EntryKind.Web when (e.Web?.Browser ?? BrowserKind.Embedded) == BrowserKind.Embedded => new WebSessionViewModel(e, endpoint, cred, result.UsedFallback) { Via = via },
+            EntryKind.Web when (e.Web?.Browser ?? BrowserKind.Embedded) == BrowserKind.Embedded => new WebSessionViewModel(e, endpoint, cred, result.UsedFallback) { Via = via, ProxyPort = webProxy?.Port, GatewaySite = webProxy?.Site },
             _ => null,
         };
 

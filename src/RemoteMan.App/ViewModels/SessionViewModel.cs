@@ -201,6 +201,10 @@ public sealed class FilesSessionViewModel(Entry e, HostEndpoint ep, ResolvedCred
 
 public sealed class WebSessionViewModel(Entry e, HostEndpoint ep, ResolvedCredential c, bool fb) : SessionViewModel(e, ep, c, fb)
 {
+    /// <summary>The gateway site's web proxy on 127.0.0.1 this tab's browser uses (null: none, straight out).</summary>
+    public int? ProxyPort { get; init; }
+    public string? GatewaySite { get; init; }
+
     /// <summary>Proxmox console tabs have no web settings: no form filling, certificate errors per the entry.</summary>
     public WebSettings Settings => Entry.Web ?? (Entry.Kind == EntryKind.Proxmox
         ? new WebSettings { AutoFill = false, AutoSubmit = false, IgnoreCertificateErrors = Entry.Proxmox?.IgnoreCertificateErrors ?? true }

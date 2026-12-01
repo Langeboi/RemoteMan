@@ -77,7 +77,11 @@ public sealed partial class Relay
         _log($"Site {site.Name}: connector {name} online{(from is null ? "" : $" from {from}")}");
         Emit("connector.online", site.Name, name, $"Connector {name} online{(from is null ? "" : $" from {from}")}");
         // The site's resources from the console; a connector that predates them ignores the message.
-        if (_store.Site(site.Name)?.Resources is { } res) SendControl(link, "allow " + res);
+        if (_store.Site(site.Name) is { } rec)
+        {
+            if (rec.Resources is { } res) SendControl(link, "allow " + res);
+            if (DnsLine(rec) is { } dns) SendControl(link, dns);
+        }
         try { await session.RunAsync(ct); }
         finally
         {
@@ -89,12 +93,26 @@ public sealed partial class Relay
         }
     }
 
-    /// <summary>Sends the site's resources (or "allow " for none) to its connectors that are online now.</summary>
+    /// <summary>
+    /// "dns 10.0.0.10,10.0.0.11 corp.local,lab.local" (servers, then search domains; "-" for none), or null when
+    /// neither is set. A connector that predates it ignores the line.
+    /// </summary>
+    private static string? DnsLine(SiteRecord s) =>
+        s.DnsServers.Count == 0 && s.SearchDomains.Count == 0 ? null
+            : $"dns {(s.DnsServers.Count > 0 ? string.Join(",", s.DnsServers) : "-")} {(s.SearchDomains.Count > 0 ? string.Join(",", s.SearchDomains) : "-")}";
+
+    /// <summary>Sends the site's resources (or "allow " for none) and DNS settings to its connectors that are online now.</summary>
     public async Task PushResourcesAsync(string site)
     {
         if (!_links.TryGetValue(site, out var list)) return;
-        var res = _store.Site(site)?.Resources ?? "";
-        foreach (var link in Snapshot(list)) SendControl(link, "allow " + res);
+        var rec = _store.Site(site);
+        var res = rec?.Resources ?? "";
+        var dns = rec is null ? null : DnsLine(rec) ?? "dns - -";
+        foreach (var link in Snapshot(list))
+        {
+            SendControl(link, "allow " + res);
+            if (dns is not null) SendControl(link, dns);
+        }
         await Task.CompletedTask;
     }
 

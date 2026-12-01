@@ -128,14 +128,21 @@ public sealed partial class AdminConsole
         api.MapPut("/sites/{name}", (HttpContext c, string name) => AuthedBody(c, async (s, b) =>
         {
             var before = Store.Site(name)?.Resources;
-            try { Store.UpdateSite(name, Str(b, "description"), Str(b, "resources")); }
+            var dnsBefore = Store.Site(name) is { } r0 ? string.Join(",", r0.DnsServers) + " " + string.Join(",", r0.SearchDomains) : "";
+            try
+            {
+                Store.UpdateSite(name, Str(b, "description"), Str(b, "resources"));
+                if (b.ValueKind == JsonValueKind.Object && (b.TryGetProperty("dnsServers", out _) || b.TryGetProperty("searchDomains", out _)))
+                    Store.UpdateSiteDns(name, Split(Str(b, "dnsServers")), Split(Str(b, "searchDomains")));
+            }
             catch (FormatException ex) { return Err(400, ex.Message); }
             var after = Store.Site(name)?.Resources;
+            var dnsAfter = Store.Site(name) is { } r1 ? string.Join(",", r1.DnsServers) + " " + string.Join(",", r1.SearchDomains) : "";
+            if (before != after || dnsBefore != dnsAfter) await _relay.PushResourcesAsync(name);
             if (before != after)
-            {
-                await _relay.PushResourcesAsync(name);
                 Audit(s, "site.resources", name, null, after is null ? $"{name}: resources cleared (the connectors' own ALLOW decides)" : $"{name}: resources set to {after}");
-            }
+            if (dnsBefore != dnsAfter)
+                Audit(s, "site.dns", name, null, dnsAfter.Trim().Length == 0 ? $"{name}: DNS cleared (connectors use their own)" : $"{name}: DNS set to {dnsAfter.Trim()}");
             return Ok();
         }));
         api.MapDelete("/sites/{name}", (HttpContext c, string name) => Authed(c, async s =>
@@ -524,6 +531,7 @@ public sealed partial class AdminConsole
             return new
             {
                 name = s.Name, description = s.Description, resources = s.Resources, resourceRules = s.Resources is null ? null : new AllowList(s.Resources).Rules,
+                dnsServers = s.DnsServers, searchDomains = s.SearchDomains,
                 created = s.Created, online = online.Count > 0, connectors = known.OrderByDescending(k => k.online).ThenByDescending(k => k.lastSeen).ToList(),
                 tokens, keys = s.Keys.Select(k => SecureChannel.Fingerprint(Convert.FromBase64String(k))).ToList(),
                 devices = devices.Count(d => !d.Disabled && d.MayUse(s.Name)),
@@ -598,6 +606,9 @@ public sealed partial class AdminConsole
         try { return await JsonSerializer.DeserializeAsync<JsonElement>(c.Request.Body); }
         catch (JsonException) { return JsonDocument.Parse("{}").RootElement; }
     }
+
+    private static IEnumerable<string> Split(string? text) =>
+        (text ?? "").Split([',', ';', ' ', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private static string? Str(JsonElement b, string name) =>
         b.ValueKind == JsonValueKind.Object && b.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { } s && s.Trim().Length > 0 ? s.Trim() : null;

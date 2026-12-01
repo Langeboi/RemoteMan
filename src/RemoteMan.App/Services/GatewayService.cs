@@ -26,6 +26,7 @@ public sealed class GatewayService
             RefreshSoon();
             _paths.Clear();
             foreach (var f in _forwarders.Values) f.ForgetPath();
+            foreach (var p in _webProxies.Values) p.ForgetPaths();
         };
     }
 
@@ -44,6 +45,8 @@ public sealed class GatewayService
         _watch = null;
         foreach (var f in _forwarders.Values) f.Dispose();
         _forwarders.Clear();
+        foreach (var p in _webProxies.Values) p.Dispose();
+        _webProxies.Clear();
         _paths.Clear();
         _cfg = null;
         _client?.Dispose();
@@ -224,6 +227,25 @@ public sealed class GatewayService
         if (_client is null) return [];
         try { return await _client.GetSitesAsync(refresh); }
         catch (Exception) { return []; }
+    }
+
+    private readonly ConcurrentDictionary<string, GatewayWebProxy> _webProxies = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The site's web proxy for browser tabs (one per site, kept while the gateway is set up): each host a page asks
+    /// for goes directly when it answers, else through the site; it follows the switch and the off-site memory.
+    /// </summary>
+    public GatewayWebProxy? WebProxy(string site)
+    {
+        if (_client is not { } client) return null;
+        return _webProxies.GetOrAdd(site, s =>
+        {
+            var p = new GatewayWebProxy(client, s) { Override = Override, PreferGateway = () => PreferGateway(s) };
+            // Only the gateway counts as a sign of being off-site: a page reaching a public host directly says nothing.
+            p.Used += direct => { if (!direct) RecordPath(s, false); };
+            p.Failed += m => Problem?.Invoke(m);
+            return p;
+        });
     }
 
     public LocalForwarder Forwarder(string site, IReadOnlyList<string> targets, bool directFirst) =>

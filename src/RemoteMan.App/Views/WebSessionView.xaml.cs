@@ -30,7 +30,9 @@ public partial class WebSessionView : UserControl
         if (Uri.TryCreate(vm.Settings.Url, UriKind.Absolute, out var entryUri)) hosts.Add(entryUri.Host);
         foreach (var ep in vm.Entry.Endpoints) hosts.Add(ep.Host);
         var sso = vm.Credential.UseWindowsLogin;
-        var env = sso ? await WebViewEnvironment.GetSsoAsync(hosts) : await WebViewEnvironment.GetAsync();
+        var env = vm.ProxyPort is { } proxyPort && vm.GatewaySite is { } gwSite
+            ? await WebViewEnvironment.GetProxiedAsync(gwSite, proxyPort, sso ? hosts : null)
+            : sso ? await WebViewEnvironment.GetSsoAsync(hosts) : await WebViewEnvironment.GetAsync();
         // Cookies: shared by all web tabs, a profile of this entry's own, or private (nothing kept).
         CoreWebView2ControllerOptions? options = null;
         if (vm.Settings.Profile != WebProfile.Shared && vm.Entry.Kind == EntryKind.Web)
