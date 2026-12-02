@@ -7,7 +7,7 @@ using RemoteMan.Core.Chat;
 
 namespace RemoteMan.App.Views;
 
-/// <summary>More > Chat GIFs (GIPHY): the API key and content rating everyone on the data source uses.</summary>
+/// <summary>More > Integrations > Chat GIFs (GIPHY): the API key and content rating everyone on the data source uses.</summary>
 public sealed class GiphySettingsWindow : Window
 {
     private readonly IntegrationSettings _shared;

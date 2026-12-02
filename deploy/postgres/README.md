@@ -81,7 +81,7 @@ superuser. Logins live in the database, so the standby gets every change by repl
 The Zabbix and Oxidized connections (URL, API token, jump host, refresh and matching) are kept in the
 database, so everyone on it gets them without setting anything up. The token and password are encrypted
 with the team vault passphrase like every other secret. Everyone can read them; only **Admin** logins
-(and the shared `remoteman` login) can change them, in More > Zabbix settings / Oxidized settings.
+(and the shared `remoteman` login) can change them, in More > Integrations > Zabbix settings / Oxidized settings.
 The server enforces that, so an editor can't change them with another client either.
 
 Servers set up before this need the same `sudo bash remoteman-db.sh update` on each (it adds the

@@ -45,7 +45,7 @@ and manage logins in RemoteMan's Data sources > Users too. When everyone has one
 `remoteman` login off there.
 
 The Zabbix and Oxidized settings live in the database too, so the whole team gets them. Everyone can read them;
-only admins can change them (in RemoteMan, More > Zabbix settings / Oxidized settings). The image sets this up
+only admins can change them (in RemoteMan, More > Integrations > Zabbix settings / Oxidized settings). The image sets this up
 on start, so an existing server only needs the usual upgrade below.
 
 ## Oxidized: back up every SSH entry
@@ -57,7 +57,7 @@ anything added in RemoteMan is backed up without touching `router.db`.
 1. On the admin page: **Servers > Oxidized > Set up Oxidized** (or `docker exec remoteman remoteman-db oxidized`).
    It shows the token and a ready `source:` section.
 2. Replace the `source:` section of Oxidized's config (`~/.config/oxidized/config`) with it and restart Oxidized.
-3. In RemoteMan, **More > Oxidized device list** has a tick per SSH entry: ticked entries go to Oxidized, and it
+3. In RemoteMan, **More > Integrations > Oxidized device list** has a tick per SSH entry: ticked entries go to Oxidized, and it
    shows which ones Oxidized already has and which are missing. Devices that are only in Oxidized are listed too;
    tick them to keep them there (before switching, or they drop out). With "Add new SSH entries automatically"
    off, only ticked entries are sent and new ones wait until you tick them.

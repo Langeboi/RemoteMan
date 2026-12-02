@@ -221,7 +221,7 @@ public sealed class GatewayService
     public static GatewayConfig FromInvite(GatewayInvite invite) =>
         new() { Url = invite.Url, Token = new DpapiSecretProtector().Protect(invite.Token), Device = invite.Device };
 
-    public GatewayClient Client => _client ?? throw new GatewayException("The gateway isn't set up on this PC. Paste your invite under More > Gateway settings.");
+    public GatewayClient Client => _client ?? throw new GatewayException("The gateway isn't set up on this PC. Paste your invite under More > Integrations > Gateway settings.");
 
     /// <summary>The site names this device may use (empty when not set up or the relay can't be reached).</summary>
     public async Task<List<SiteInfo>> SitesAsync(bool refresh = false)
