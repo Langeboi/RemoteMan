@@ -53,10 +53,37 @@ public sealed partial class EntryNode : ObservableObject
     /// <summary>Oxidized: fail or stale puts a small archive glyph on the right of the row; null (backed up, or not in Oxidized) shows nothing.</summary>
     [ObservableProperty] private string? _backupState;
     [ObservableProperty] private string? _backupTip;
-    /// <summary>Folders: hosts with problems inside (any depth). 0 hides the count.</summary>
+    /// <summary>Folders: the count badge shown on the row. 0 hides it.
+    /// An open folder counts only the hosts with problems directly inside it; a closed one counts everything below it,
+    /// so an alarm hidden in a collapsed branch still shows on the nearest visible folder.</summary>
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasProblemCount))] private int _problemCount;
     [ObservableProperty] private bool _problemCountHigh;
     public bool HasProblemCount => ProblemCount > 0;
+
+    private int _directProblems, _allProblems;
+    private bool _directHigh, _allHigh;
+
+    /// <summary>Set by the Zabbix pass: problem hosts directly in this folder, and in this folder and every subfolder.</summary>
+    public void SetProblems(int direct, bool directHigh, int all, bool allHigh)
+    {
+        (_directProblems, _directHigh, _allProblems, _allHigh) = (direct, directHigh, all, allHigh);
+        RefreshProblemBadge();
+    }
+
+    partial void OnIsExpandedChanged(bool value)
+    {
+        if (IsFolder) RefreshProblemBadge();
+    }
+
+    private void RefreshProblemBadge()
+    {
+        var count = IsExpanded ? _directProblems : _allProblems;
+        ProblemCount = count;
+        ProblemCountHigh = IsExpanded ? _directHigh : _allHigh;
+        HealthTip = count == 0 ? null
+            : IsExpanded ? $"{count} host{(count == 1 ? "" : "s")} with problems in this folder"
+            : $"{count} host{(count == 1 ? "" : "s")} with problems inside";
+    }
 
     public int Depth { get; }
     /// <summary>18px per level; the chevron column sits inside the row template.</summary>
