@@ -158,7 +158,7 @@ public sealed partial class MainViewModel
     /// <summary>Asks "Move X to Y?" before a move. Returns (move, don't ask again). Null moves without asking.</summary>
     public Func<string, string, (bool Move, bool DontAsk)>? AskMove { get; set; }
 
-    /// <summary>Whether drag-drop and Move to ask first (More > Ask before moving entries).</summary>
+    /// <summary>Whether drag-drop and Move to ask first (More > Preferences > Ask before moving entries).</summary>
     public bool ConfirmMoves
     {
         get => _settings.ConfirmMoves;

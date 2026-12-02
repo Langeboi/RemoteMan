@@ -15,7 +15,7 @@ RemoteMan (laptop, anywhere) ──443──►  relay (your home, remoteman.myd
 - **Connector**: one per remote network, in Docker. Outbound only, reconnects by itself, and only opens what its
   `ALLOW` list covers (all private ranges by default). Two connectors on one site share the load and take over
   from each other.
-- **RemoteMan**: paste an invite once per PC (More > Gateway settings). Then a folder, an entry or the data source names a
+- **RemoteMan**: paste an invite once per PC (More > Integrations > Gateway settings). Then a folder, an entry or the data source names a
   site. RemoteMan tries the hosts directly first (you're on that network, or on a VPN) and goes through the gateway
   only when they don't answer, unless you tick *Always*.
 
@@ -36,7 +36,7 @@ in the **admin console** at `https://<your relay>/rmrelay/`:
 1. **Add site** (one per network). It opens straight into **Add connector**: a one-line install
    (`curl … | sudo sh`, installs Docker on that machine if missing), a `docker run` line, or a `compose.yaml`, each
    with a fresh token for that connector. Paste it inside the network and the dialog turns green when it's online.
-2. **Invite someone**: makes a link (`https://<relay>/enroll#…`). In RemoteMan, **More > Gateway settings**, paste
+2. **Invite someone**: makes a link (`https://<relay>/enroll#…`). In RemoteMan, **More > Integrations > Gateway settings**, paste
    the link, Save. The PC joins by itself as its own device. (Opened in a browser, the link gives an `rmgw1.` code
    for older RemoteMan builds.)
 
@@ -201,7 +201,7 @@ docker exec remoteman-relay gateway device add lange-laptop               # ever
 docker exec remoteman-relay gateway device add anna-pc --sites school     # only these
 ```
 
-It prints an invite (`rmgw1.…`). In RemoteMan: **More > Gateway settings**, paste it, Save. The same window shows the sites
+It prints an invite (`rmgw1.…`). In RemoteMan: **More > Integrations > Gateway settings**, paste it, Save. The same window shows the sites
 the PC may use and whether their connectors are online.
 
 ## 4. Use it

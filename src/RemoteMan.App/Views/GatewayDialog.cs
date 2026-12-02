@@ -6,7 +6,7 @@ using RemoteMan.Gateway;
 
 namespace RemoteMan.App.Views;
 
-/// <summary>More > Gateway settings: paste this PC's invite, see the sites it can use and whether their connectors are online.</summary>
+/// <summary>More > Integrations > Gateway settings: paste this PC's invite, see the sites it can use and whether their connectors are online.</summary>
 public static class GatewayDialog
 {
     /// <summary>Returns true when the gateway was set up, replaced or removed (its connections were closed).</summary>

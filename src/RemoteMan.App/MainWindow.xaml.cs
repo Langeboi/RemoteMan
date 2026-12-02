@@ -119,7 +119,7 @@ public partial class MainWindow : Window
     /// <summary>"Move X to Y?" before drag-drop or Move to moves entries in the tree.</summary>
     private (bool Move, bool DontAsk) AskMove(string title, string text)
     {
-        var dontAsk = new CheckBox { Content = "Don't ask again (turn it back on under More > Ask before moving entries)", Margin = new Thickness(0, 12, 0, 0) };
+        var dontAsk = new CheckBox { Content = "Don't ask again (turn it back on under More > Preferences > Ask before moving entries)", Margin = new Thickness(0, 12, 0, 0) };
         var pick = ChoiceDialog.Show(this, title, text, ["Move", "Cancel"], DialogIcon.Question, extra: dontAsk);
         return (pick == 0, dontAsk.IsChecked == true);
     }
@@ -250,67 +250,115 @@ public partial class MainWindow : Window
         menu.Items.Add(Click("Import…", OnImport));
         menu.Items.Add(Click("Export and backup…", OnExportBackup));
         menu.Items.Add(Click("Restore from backup…", OnRestore));
-        menu.Items.Add(Cmd("Zabbix settings…", _vm.ZabbixSettingsCommand));
-        if (_vm.ZabbixActive) menu.Items.Add(Cmd("Import from Zabbix…", _vm.ImportFromZabbixCommand));
-        menu.Items.Add(Cmd("Oxidized settings…", _vm.OxidizedSettingsCommand));
-        menu.Items.Add(Cmd("Oxidized device list…", _vm.OxidizedDevicesCommand));
-        menu.Items.Add(Click("Gateway settings…", (_, _) => OpenGatewaySettings()));
-        var startup = new MenuItem { Header = "On startup, reopen last sessions" };
-        foreach (var (mode, label) in new[] { (ReopenMode.Ask, "Ask"), (ReopenMode.Always, "Always"), (ReopenMode.Never, "Never") })
-        {
-            var item = new MenuItem { Header = label, IsCheckable = true, IsChecked = _vm.ReopenSessions == mode };
-            item.Click += (_, _) => _vm.ReopenSessions = mode;
-            startup.Items.Add(item);
-        }
-        menu.Items.Add(startup);
-        var askMove = new MenuItem { Header = "Ask before moving entries", IsCheckable = true, IsChecked = _vm.ConfirmMoves,
-            ToolTip = "Asks \"Move X to Y?\" when you drag entries to another folder or use Move to." };
-        askMove.Click += (_, _) => _vm.ConfirmMoves = askMove.IsChecked;
-        menu.Items.Add(askMove);
+        menu.Items.Add(Integrations());
+        menu.Items.Add(Preferences());
         menu.Items.Add(Click("Theme…", OnTheme));
-        var vivid = new MenuItem { Header = "Vivid colors in SSH and web tabs", IsCheckable = true, IsChecked = _vm.VividColors,
-            ToolTip = "Shows colours unmanaged, like RDM and most native apps, so they look saturated on wide-gamut screens. Applies after a restart." };
-        vivid.Click += (_, _) => _vm.VividColors = vivid.IsChecked;
-        menu.Items.Add(vivid);
-        var webScheme = new MenuItem { Header = "Websites in web tabs",
-            ToolTip = "What web tabs ask sites for. Sites with a dark theme of their own (Proxmox, FortiGate, Grafana…) follow it. Entries can choose their own under Advanced > Browser." };
-        foreach (var (scheme, label) in new[] { (RemoteMan.Core.Model.WebColorScheme.Dark, "Dark"), (RemoteMan.Core.Model.WebColorScheme.Light, "Light"), (RemoteMan.Core.Model.WebColorScheme.System, "Follow Windows") })
-        {
-            var item = new MenuItem { Header = label, IsCheckable = true, IsChecked = _vm.WebColorScheme == scheme };
-            item.Click += (_, _) => _vm.WebColorScheme = scheme;
-            webScheme.Items.Add(item);
-        }
-        menu.Items.Add(webScheme);
-        menu.Items.Add(Click("Run setup again…", OnRunSetup));
-        if (_vm.Chat.IsAvailable)
-        {
-            var keep = new MenuItem { Header = "Keep chat messages" };
-            foreach (var (days, label) in new[] { (0, "Forever"), (365, "1 year"), (90, "90 days") })
-            {
-                var item = new MenuItem { Header = label, IsCheckable = true, IsChecked = _vm.ChatRetentionDays == days,
-                    ToolTip = "Older messages are deleted for everyone when RemoteMan starts. The shortest setting on any PC wins." };
-                item.Click += (_, _) => _vm.ChatRetentionDays = days;
-                keep.Items.Add(item);
-            }
-            menu.Items.Add(keep);
-            menu.Items.Add(Click("Chat GIFs (GIPHY)…", (_, _) => OpenGiphySettings()));
-        }
         menu.Items.Add(new Separator());
         var updates = RemoteMan.App.Updates.UpdateService.Instance;
-        menu.Items.Add(new MenuItem { Header = "Check for updates", Command = updates.CheckNowCommand });
+        var updatesMenu = new MenuItem { Header = "Updates" };
+        updatesMenu.Items.Add(new MenuItem { Header = "Check for updates", Command = updates.CheckNowCommand });
         var auto = new MenuItem { Header = "Check for updates automatically", IsCheckable = true, IsChecked = updates.AutoCheck };
         auto.Click += (_, _) => updates.AutoCheck = auto.IsChecked;
-        menu.Items.Add(auto);
+        updatesMenu.Items.Add(auto);
         var channel = new MenuItem { Header = "Update channel" };
         channel.Items.Add(new MenuItem { Header = "Releases", IsCheckable = true, IsChecked = !updates.UsesTestBuilds, Command = updates.SetChannelCommand, CommandParameter = "stable" });
         channel.Items.Add(new MenuItem { Header = "Test builds (newest changes, may have bugs)", IsCheckable = true, IsChecked = updates.UsesTestBuilds, Command = updates.SetChannelCommand, CommandParameter = "test" });
-        menu.Items.Add(channel);
+        updatesMenu.Items.Add(channel);
+        menu.Items.Add(updatesMenu);
         menu.Items.Add(Click("What's new", (_, _) => _vm.OpenWhatsNew()));
         menu.Items.Add(new MenuItem { Header = "Release notes", Command = updates.OpenReleaseNotesCommand });
         menu.Items.Add(new MenuItem { Header = $"RemoteMan {updates.CurrentVersion}", IsEnabled = false });
         menu.Items.Add(new Separator());
         menu.Items.Add(Click("Exit", OnExit));
+        // Never taller than the screen: what doesn't fit above the taskbar scrolls (the menu template has a ScrollViewer).
+        if (sender is FrameworkElement target && PresentationSource.FromVisual(target) is { } source)
+        {
+            var bottom = target.PointToScreen(new Point(0, target.ActualHeight));
+            var work = WorkAreaAt(bottom);
+            var toDip = source.CompositionTarget.TransformFromDevice;
+            var room = toDip.Transform(new Point(0, work.Bottom)).Y - toDip.Transform(bottom).Y - 8;
+            menu.MaxHeight = Math.Max(200, room);
+        }
         menu.IsOpen = true;
+
+        MenuItem Integrations()
+        {
+            var m = new MenuItem { Header = "Integrations" };
+            m.Items.Add(Cmd("Zabbix settings…", _vm.ZabbixSettingsCommand));
+            if (_vm.ZabbixActive) m.Items.Add(Cmd("Import from Zabbix…", _vm.ImportFromZabbixCommand));
+            m.Items.Add(new Separator());
+            m.Items.Add(Cmd("Oxidized settings…", _vm.OxidizedSettingsCommand));
+            m.Items.Add(Cmd("Oxidized device list…", _vm.OxidizedDevicesCommand));
+            m.Items.Add(new Separator());
+            m.Items.Add(Click("Gateway settings…", (_, _) => OpenGatewaySettings()));
+            if (_vm.Chat.IsAvailable) m.Items.Add(Click("Chat GIFs (GIPHY)…", (_, _) => OpenGiphySettings()));
+            return m;
+        }
+
+        MenuItem Preferences()
+        {
+            var m = new MenuItem { Header = "Preferences" };
+            var startup = new MenuItem { Header = "On startup, reopen last sessions" };
+            foreach (var (mode, label) in new[] { (ReopenMode.Ask, "Ask"), (ReopenMode.Always, "Always"), (ReopenMode.Never, "Never") })
+            {
+                var item = new MenuItem { Header = label, IsCheckable = true, IsChecked = _vm.ReopenSessions == mode };
+                item.Click += (_, _) => _vm.ReopenSessions = mode;
+                startup.Items.Add(item);
+            }
+            m.Items.Add(startup);
+            var askMove = new MenuItem { Header = "Ask before moving entries", IsCheckable = true, IsChecked = _vm.ConfirmMoves,
+                ToolTip = "Asks \"Move X to Y?\" when you drag entries to another folder or use Move to." };
+            askMove.Click += (_, _) => _vm.ConfirmMoves = askMove.IsChecked;
+            m.Items.Add(askMove);
+            var vivid = new MenuItem { Header = "Vivid colors in SSH and web tabs", IsCheckable = true, IsChecked = _vm.VividColors,
+                ToolTip = "Shows colours unmanaged, like RDM and most native apps, so they look saturated on wide-gamut screens. Applies after a restart." };
+            vivid.Click += (_, _) => _vm.VividColors = vivid.IsChecked;
+            m.Items.Add(vivid);
+            var webScheme = new MenuItem { Header = "Websites in web tabs",
+                ToolTip = "What web tabs ask sites for. Sites with a dark theme of their own (Proxmox, FortiGate, Grafana…) follow it. Entries can choose their own under Advanced > Browser." };
+            foreach (var (scheme, label) in new[] { (RemoteMan.Core.Model.WebColorScheme.Dark, "Dark"), (RemoteMan.Core.Model.WebColorScheme.Light, "Light"), (RemoteMan.Core.Model.WebColorScheme.System, "Follow Windows") })
+            {
+                var item = new MenuItem { Header = label, IsCheckable = true, IsChecked = _vm.WebColorScheme == scheme };
+                item.Click += (_, _) => _vm.WebColorScheme = scheme;
+                webScheme.Items.Add(item);
+            }
+            m.Items.Add(webScheme);
+            if (_vm.Chat.IsAvailable)
+            {
+                var keep = new MenuItem { Header = "Keep chat messages" };
+                foreach (var (days, label) in new[] { (0, "Forever"), (365, "1 year"), (90, "90 days") })
+                {
+                    var item = new MenuItem { Header = label, IsCheckable = true, IsChecked = _vm.ChatRetentionDays == days,
+                        ToolTip = "Older messages are deleted for everyone when RemoteMan starts. The shortest setting on any PC wins." };
+                    item.Click += (_, _) => _vm.ChatRetentionDays = days;
+                    keep.Items.Add(item);
+                }
+                m.Items.Add(keep);
+            }
+            m.Items.Add(new Separator());
+            m.Items.Add(Click("Run setup again…", OnRunSetup));
+            return m;
+        }
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct NativeRect { public int Left, Top, Right, Bottom; }
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct MonitorInfo { public int Size; public NativeRect Monitor, Work; public uint Flags; }
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct NativePoint { public int X, Y; }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(NativePoint pt, uint flags);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+
+    /// <summary>The work area (screen minus taskbar), in device pixels, of the monitor that holds a screen point.</summary>
+    private static Rect WorkAreaAt(Point devicePoint)
+    {
+        var mon = MonitorFromPoint(new NativePoint { X = (int)devicePoint.X, Y = (int)devicePoint.Y }, 2 /* nearest */);
+        var info = new MonitorInfo { Size = System.Runtime.InteropServices.Marshal.SizeOf<MonitorInfo>() };
+        if (mon == IntPtr.Zero || !GetMonitorInfo(mon, ref info)) return new Rect(0, 0, 1e6, 1e6);
+        return new Rect(info.Work.Left, info.Work.Top, info.Work.Right - info.Work.Left, info.Work.Bottom - info.Work.Top);
     }
 
     /// <summary>More > Password generator: the same dialog as in the entry editor, on its own, for copying a password.</summary>
@@ -334,7 +382,7 @@ public partial class MainWindow : Window
     /// <summary>Import source ("rdm", "rdp" or "putty") the first-run setup asked for, opened once the entries have loaded.</summary>
     public string? ImportAfterLoad { get; set; }
 
-    /// <summary>More > Run setup again: the first-run steps, starting from the current settings.</summary>
+    /// <summary>More > Preferences > Run setup again: the first-run steps, starting from the current settings.</summary>
     private void OnRunSetup(object sender, RoutedEventArgs e)
     {
         var before = DataSourceKey();

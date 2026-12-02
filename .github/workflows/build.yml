@@ -5,7 +5,7 @@ on:
   pull_request:
 
 # Pushes to the test branch are also published as GitHub prereleases on the "test" update channel,
-# so an installed test build updates itself (More > Update channel > Test builds).
+# so an installed test build updates itself (More > Updates > Update channel > Test builds).
 env:
   TEST_BRANCH: test/all-features
 

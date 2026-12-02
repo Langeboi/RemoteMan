@@ -270,7 +270,7 @@ int Invite(string[] a)
 
         {url}/enroll#{code}
 
-        Send it to the person. In RemoteMan: More > Gateway settings, paste the link, Save. (Or open it in a browser for an rmgw1 invite.)
+        Send it to the person. In RemoteMan: More > Integrations > Gateway settings, paste the link, Save. (Or open it in a browser for an rmgw1 invite.)
         """);
     return 0;
 }
@@ -378,7 +378,7 @@ int Device(string[] a)
                 return 0;
             }
             Console.WriteLine($"""
-                Device {name} added ({(sites is null ? "all sites" : string.Join(", ", sites))}). In RemoteMan: More > Gateway settings, paste the invite and Save:
+                Device {name} added ({(sites is null ? "all sites" : string.Join(", ", sites))}). In RemoteMan: More > Integrations > Gateway settings, paste the invite and Save:
 
                 {new GatewayInvite(url, token, name).Encode()}
 

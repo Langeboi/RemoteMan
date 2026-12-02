@@ -341,7 +341,7 @@ public sealed partial class MainViewModel
     private McpToolResult ZabbixProblemsTool(JsonObject a)
     {
         if (ZabbixSnapshot is not { } snap)
-            return McpToolResult.Error(ZabbixCfg.IsConfigured ? "Zabbix hasn't answered yet; try again in a moment." : "Zabbix isn't set up in RemoteMan (More > Zabbix).");
+            return McpToolResult.Error(ZabbixCfg.IsConfigured ? "Zabbix hasn't answered yet; try again in a moment." : "Zabbix isn't set up in RemoteMan (More > Integrations > Zabbix).");
         var min = ZabbixSeverity.NotClassified;
         if (a.Str("min_severity") is { } sev && !Enum.TryParse(sev, true, out min)) throw new McpArgumentException($"Unknown severity \"{sev}\".");
 
@@ -389,7 +389,7 @@ public sealed partial class MainViewModel
     private McpToolResult ConfigBackupsTool(JsonObject a)
     {
         if (OxidizedSnapshot is not { } snap)
-            return McpToolResult.Error(OxidizedCfg.IsConfigured ? "Oxidized hasn't answered yet; try again in a moment." : "Oxidized isn't set up in RemoteMan (More > Oxidized).");
+            return McpToolResult.Error(OxidizedCfg.IsConfigured ? "Oxidized hasn't answered yet; try again in a moment." : "Oxidized isn't set up in RemoteMan (More > Integrations > Oxidized).");
         var linked = VisibleEntries.Where(e => e.IsConnectable)
             .Select(e => (Entry: e, Match: snap.Matcher.Match(e))).Where(x => x.Match is not null)
             .ToLookup(x => x.Match!.Node.FullName, x => x.Entry);
@@ -425,7 +425,7 @@ public sealed partial class MainViewModel
             return McpToolResult.Error("Sharing device configs is switched off in RemoteMan, because configs can hold password hashes and keys. " +
                 "The user can allow it under the AI button > Device configs.");
         if (OxidizedSnapshot is not { } snap)
-            return McpToolResult.Error(OxidizedCfg.IsConfigured ? "Oxidized hasn't answered yet; try again in a moment." : "Oxidized isn't set up in RemoteMan (More > Oxidized).");
+            return McpToolResult.Error(OxidizedCfg.IsConfigured ? "Oxidized hasn't answered yet; try again in a moment." : "Oxidized isn't set up in RemoteMan (More > Integrations > Oxidized).");
         OxidizedNode? node;
         if (a.Str("node") is { } name)
             node = snap.Matcher.Get(name) ?? snap.Nodes.FirstOrDefault(n => n.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
