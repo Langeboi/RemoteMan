@@ -56,18 +56,9 @@ public partial class DataSourceWindow
         _ => Res("Muted"),
     };
 
-    private static readonly Color[] Avatars =
-    [
-        Color.FromRgb(0x7F, 0xD3, 0xC4), Color.FromRgb(0xE0, 0xA8, 0x4A), Color.FromRgb(0xB4, 0x9C, 0xF0),
-        Color.FromRgb(0x5B, 0x9B, 0xEA), Color.FromRgb(0xE3, 0x8B, 0x8B), Color.FromRgb(0x9C, 0xC9, 0x6B),
-    ];
-
-    private static Brush AvatarColor(string name)
-    {
-        var h = 0;
-        foreach (var c in name) h = unchecked(h * 31 + c);
-        return new SolidColorBrush(Avatars[(h & 0x7fffffff) % Avatars.Length]);
-    }
+    /// <summary>The same color the user has in the title bar and on entries.</summary>
+    private static Brush AvatarColor(string name) =>
+        new SolidColorBrush((Color)ColorConverter.ConvertFromString(ViewModels.PresenceChip.ColorFor(name)));
 
     private static Brush Res(string key) =>
         Application.Current?.TryFindResource(key) as Brush ?? Brushes.Gray;
