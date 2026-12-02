@@ -403,7 +403,8 @@ public sealed class LocalForwarder : IDisposable
                     }
                     return;
                 }
-                var tryDirect = manual != true && DirectFirst && (_path is not { } p || p.Direct || DateTime.UtcNow - p.At > OffSiteMemory);
+                var tryDirect = manual != true && DirectFirst && DateTime.UtcNow >= _stalledUntil
+                    && (_path is not { } p || p.Direct || DateTime.UtcNow - p.At > OffSiteMemory);
                 if (tryDirect)
                 {
                     if (await DialDirectAsync(ct) is var (tcp, target))
@@ -412,7 +413,16 @@ public sealed class LocalForwarder : IDisposable
                         LastPath = target;
                         live.Direct = true;
                         Used?.Invoke(true);
-                        using (tcp) await BridgeAsync(local.GetStream(), tcp.GetStream(), ct);
+                        bool stalled;
+                        using (tcp) stalled = await BridgeAsync(local.GetStream(), tcp.GetStream(), ct, StallAfter);
+                        if (stalled)
+                        {
+                            // The port answers but nothing comes back (a firewall that only lets the handshake
+                            // through, or packets too big for the path): the next connections use the gateway.
+                            _stalledUntil = DateTime.UtcNow + OffSiteMemory;
+                            _path = (DateTime.UtcNow, false);
+                            Failed?.Invoke($"{target} accepts connections from this network but doesn't answer them; using {Site} for it for now.");
+                        }
                         return;
                     }
                 }
@@ -433,7 +443,16 @@ public sealed class LocalForwarder : IDisposable
     }
 
     /// <summary>The network changed: the next connection tries the direct path again (when automatic).</summary>
-    public void ForgetPath() => _path = null;
+    public void ForgetPath() { _path = null; _stalledUntil = default; }
+
+    /// <summary>
+    /// A direct connection whose program sent something and got nothing back for this long, early on (before
+    /// the server said much), counts as stalled: it's closed and new connections go through the gateway for
+    /// <see cref="OffSiteMemory"/>. Null = never. Only in automatic mode with <see cref="DirectFirst"/>.
+    /// </summary>
+    public TimeSpan? StallAfter { get; init; } = TimeSpan.FromSeconds(8);
+
+    private DateTime _stalledUntil;
 
     private async Task WatchForSiteAsync()
     {
@@ -442,7 +461,7 @@ public sealed class LocalForwarder : IDisposable
         while (!ct.IsCancellationRequested)
         {
             try { await Task.Delay(ProbeEvery, ct); } catch (OperationCanceledException) { return; }
-            if (_path is not { Direct: false } || Override?.Invoke() is not null) { answered = 0; continue; }
+            if (_path is not { Direct: false } || Override?.Invoke() is not null || DateTime.UtcNow < _stalledUntil) { answered = 0; continue; }
             try
             {
                 if (await DialDirectAsync(ct) is not var (tcp, _)) { answered = 0; continue; }
@@ -484,6 +503,73 @@ public sealed class LocalForwarder : IDisposable
             try { to.Socket.Shutdown(SocketShutdown.Send); } catch { }
         }
         await Task.WhenAll(OneWay(a, b, ct), OneWay(b, a, ct));
+    }
+
+    /// <summary>
+    /// Bridges <paramref name="local"/> and a direct <paramref name="remote"/>, watching the start of the
+    /// conversation (its first minute, until the server has sent 16 KB): when the local program has been waiting
+    /// <paramref name="stallAfter"/> for any reply, both are closed and the result is true.
+    /// </summary>
+    private static async Task<bool> BridgeAsync(NetworkStream local, NetworkStream remote, CancellationToken ct, TimeSpan? stallAfter)
+    {
+        if (stallAfter is not { } limit) { await BridgeAsync(local, remote, ct); return false; }
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        long received = 0, waitingSince = 0;     // ticks; 0 = not waiting on the server
+        var stalled = false;
+        async Task Up()
+        {
+            var buf = new byte[16384];
+            try
+            {
+                int n;
+                while ((n = await local.ReadAsync(buf, cts.Token)) > 0)
+                {
+                    Interlocked.CompareExchange(ref waitingSince, Environment.TickCount64, 0);
+                    await remote.WriteAsync(buf.AsMemory(0, n), cts.Token);
+                }
+            }
+            catch { }
+            try { remote.Socket.Shutdown(SocketShutdown.Send); } catch { }
+        }
+        async Task Down()
+        {
+            var buf = new byte[16384];
+            try
+            {
+                int n;
+                while ((n = await remote.ReadAsync(buf, cts.Token)) > 0)
+                {
+                    Interlocked.Add(ref received, n);
+                    Interlocked.Exchange(ref waitingSince, 0);
+                    await local.WriteAsync(buf.AsMemory(0, n), cts.Token);
+                }
+            }
+            catch { }
+            try { local.Socket.Shutdown(SocketShutdown.Send); } catch { }
+        }
+        async Task Watch()
+        {
+            var started = Environment.TickCount64;
+            while (!cts.IsCancellationRequested && Interlocked.Read(ref received) < 16384 && Environment.TickCount64 - started < 60_000)
+            {
+                try { await Task.Delay(TimeSpan.FromMilliseconds(250), cts.Token); } catch { return; }
+                var since = Interlocked.Read(ref waitingSince);
+                if (since != 0 && Environment.TickCount64 - since > limit.TotalMilliseconds)
+                {
+                    stalled = true;
+                    cts.Cancel();
+                    try { local.Socket.Close(); } catch { }
+                    try { remote.Socket.Close(); } catch { }
+                    return;
+                }
+            }
+        }
+        var bridge = Task.WhenAll(Up(), Down());
+        var watch = Watch();
+        await bridge;
+        cts.Cancel();
+        await watch;
+        return stalled;
     }
 
     public void Dispose()

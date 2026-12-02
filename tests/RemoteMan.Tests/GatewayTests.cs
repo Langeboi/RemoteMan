@@ -258,6 +258,37 @@ public sealed class GatewayTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_host_that_accepts_but_never_answers_directly_is_reached_through_the_gateway()
+    {
+        // The first connection gets the handshake and then silence (a firewall that only passes the handshake);
+        // the later ones (the connector's) are echoed.
+        var server = new TcpListener(IPAddress.Loopback, 0);
+        server.Start();
+        var held = new List<TcpClient>();
+        _ = Task.Run(async () =>
+        {
+            var first = true;
+            while (true)
+            {
+                TcpClient c;
+                try { c = await server.AcceptTcpClientAsync(); } catch { return; }
+                if (first) { first = false; lock (held) held.Add(c); continue; }
+                _ = Task.Run(async () => { using (c) { try { await c.GetStream().CopyToAsync(c.GetStream()); } catch { } } });
+            }
+        });
+        var port = ((IPEndPoint)server.LocalEndpoint).Port;
+        using var client = Client();
+        using var fwd = new LocalForwarder(client, "lab", [$"127.0.0.1:{port}"], directFirst: true) { StallAfter = TimeSpan.FromMilliseconds(600) };
+        var problems = new List<string>();
+        fwd.Failed += m => { lock (problems) problems.Add(m); };
+        Assert.Empty(await RoundTrip(fwd.Port, "lost"u8.ToArray()));            // closed when nothing came back
+        Assert.Equal("again"u8.ToArray(), await RoundTrip(fwd.Port, "again"u8.ToArray()));
+        Assert.EndsWith("via lab", fwd.LastPath);
+        lock (problems) Assert.Contains(problems, m => m.Contains("doesn't answer"));
+        server.Stop();
+    }
+
+    [Fact]
     public async Task Tunnels_share_one_connection_and_carry_more_than_a_window()
     {
         using var client = Client();
