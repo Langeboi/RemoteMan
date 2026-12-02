@@ -295,8 +295,14 @@ public sealed class GatewayTests : IAsyncLifetime
         using var fwd = new LocalForwarder(client, "lab", ["127.0.0.1:1"]) { RetryPause = TimeSpan.FromSeconds(30) };   // the connector can't reach it
         var notes = new List<string>();
         fwd.Trace += m => { lock (notes) notes.Add(m); };
-        Assert.Empty(await RoundTrip(fwd.Port, "a"u8.ToArray()));
-        Assert.Empty(await RoundTrip(fwd.Port, "b"u8.ToArray()));
+        // Closed without an answer (Windows reports the close of an unread connection as a reset).
+        static async Task Refused(int port)
+        {
+            try { Assert.Empty(await RoundTrip(port, "x"u8.ToArray())); }
+            catch (IOException) { }
+        }
+        await Refused(fwd.Port);
+        await Refused(fwd.Port);
         await WaitUntil(() => { lock (notes) return notes.Count(n => n.Contains("closed")) == 2; });
         lock (notes) Assert.Contains(notes, n => n.Contains("failed moments ago"));
     }
