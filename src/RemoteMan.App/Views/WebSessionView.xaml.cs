@@ -43,6 +43,22 @@ public partial class WebSessionView : UserControl
         }
         await Web.EnsureCoreWebView2Async(env, options);
         var core = Web.CoreWebView2;
+        // Dark websites by default: sites that follow the system theme (Proxmox, FortiGate, Grafana…) come up dark.
+        // The setting lives on the browser profile, so it is set again on every tab that opens.
+        void ApplyScheme()
+        {
+            try { core.Profile.PreferredColorScheme = WebTheme.ToWebView(vm.Settings.ColorScheme); }
+            catch (Exception) { /* tab already closed, or a runtime too old for the setting */ }
+        }
+        ApplyScheme();
+        if (vm.Settings.ColorScheme == WebColorScheme.Default)
+        {
+            Action follow = () => Dispatcher.BeginInvoke((Action)ApplyScheme);
+            WebTheme.Changed += follow;
+            vm.Disposed += (_, _) => WebTheme.Changed -= follow;
+        }
+        if (vm.Settings.DarkenLightPages && WebTheme.Resolve(vm.Settings.ColorScheme) == WebColorScheme.Dark)
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(WebTheme.DarkenScript);
         if (vm.Settings.Zoom is > 0 and not 100) Web.ZoomFactor = Math.Clamp(vm.Settings.Zoom, 25, 500) / 100.0;
 
         core.ServerCertificateErrorDetected += (_, a) =>

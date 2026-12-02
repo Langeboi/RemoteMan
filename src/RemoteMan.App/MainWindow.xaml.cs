@@ -272,6 +272,15 @@ public partial class MainWindow : Window
             ToolTip = "Shows colours unmanaged, like RDM and most native apps, so they look saturated on wide-gamut screens. Applies after a restart." };
         vivid.Click += (_, _) => _vm.VividColors = vivid.IsChecked;
         menu.Items.Add(vivid);
+        var webScheme = new MenuItem { Header = "Websites in web tabs",
+            ToolTip = "What web tabs ask sites for. Sites with a dark theme of their own (Proxmox, FortiGate, Grafana…) follow it. Entries can choose their own under Advanced > Browser." };
+        foreach (var (scheme, label) in new[] { (RemoteMan.Core.Model.WebColorScheme.Dark, "Dark"), (RemoteMan.Core.Model.WebColorScheme.Light, "Light"), (RemoteMan.Core.Model.WebColorScheme.System, "Follow Windows") })
+        {
+            var item = new MenuItem { Header = label, IsCheckable = true, IsChecked = _vm.WebColorScheme == scheme };
+            item.Click += (_, _) => _vm.WebColorScheme = scheme;
+            webScheme.Items.Add(item);
+        }
+        menu.Items.Add(webScheme);
         menu.Items.Add(Click("Run setup again…", OnRunSetup));
         if (_vm.Chat.IsAvailable)
         {

@@ -445,11 +445,18 @@ public sealed class WebSettings
     public int KeepAliveMinutes { get; set; }
     /// <summary>Fill the credential's two-factor code into the code box after the password.</summary>
     public bool FillTotp { get; set; } = true;
+    /// <summary>Light or dark pages: what the tab tells sites (prefers-color-scheme). Default = the app's setting (dark unless changed).</summary>
+    public WebColorScheme ColorScheme { get; set; }
+    /// <summary>Darken pages that still come up light (no dark theme of their own): colours are inverted, pictures kept as they are.</summary>
+    public bool DarkenLightPages { get; set; }
 }
 
 /// <summary>Shared: cookies shared by all built-in web tabs. Own: a profile for this entry only (sign in to two
 /// systems as different users). Private: nothing kept after the tab closes.</summary>
 public enum WebProfile { Shared = 0, Own = 1, Private = 2 }
+
+/// <summary>The colour scheme web tabs ask sites for. Default = the app-wide setting.</summary>
+public enum WebColorScheme { Default = 0, Dark = 1, Light = 2, System = 3 }
 
 public enum VncViewer { TightVnc, TigerVnc, RealVnc, UltraVnc }
 

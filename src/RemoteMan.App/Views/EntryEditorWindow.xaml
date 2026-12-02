@@ -577,6 +577,12 @@
                             <ComboBox x:Name="WebProfileBox" Width="300" HorizontalAlignment="Left" />
                         </DockPanel>
                         <TextBlock Style="{StaticResource Hint}" Margin="110,0,0,4" Text="An own profile lets you be signed in to two FortiGates or portals as different users at the same time." />
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Websites" Width="110" Style="{StaticResource Label}" />
+                            <ComboBox x:Name="WebSchemeBox" Width="300" HorizontalAlignment="Left"
+                                      ToolTip="What the tab asks sites for. Sites with a dark theme of their own (Proxmox, FortiGate, Grafana…) follow it. With shared cookies the choice applies to all shared web tabs; pick &quot;Own for this entry&quot; to give one site its own." />
+                        </DockPanel>
+                        <CheckBox x:Name="WebDarken" Content="Darken pages that have no dark theme (inverts colours, keeps pictures)" Margin="110,2,0,4" />
                         <CheckBox x:Name="WebBasicAuth" Content="Answer the browser's login pop-up (basic auth) with the entry's login" />
                         <StackPanel Orientation="Horizontal" Margin="0,2">
                             <CheckBox x:Name="WebKeepAlive" Content="Stay signed in: reload the page every" VerticalAlignment="Center" />

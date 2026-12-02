@@ -39,6 +39,13 @@ public sealed partial class MainViewModel
         set { _settings.VividColors = value; TrySaveSettings(); OnPropertyChanged(); }
     }
 
+    /// <summary>Light or dark websites in web tabs. Open tabs follow at once.</summary>
+    public RemoteMan.Core.Model.WebColorScheme WebColorScheme
+    {
+        get => RemoteMan.App.Services.WebTheme.App;
+        set { _settings.WebColorScheme = value; TrySaveSettings(); RemoteMan.App.Services.WebTheme.App = value; OnPropertyChanged(); }
+    }
+
     /// <summary>Light and shadow on the controls, from the next start.</summary>
     public Shading Shading
     {
