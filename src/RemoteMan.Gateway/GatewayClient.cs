@@ -400,6 +400,13 @@ public sealed class LocalForwarder : IDisposable
                     using (dtcp) await BridgeAsync(local.GetStream(), dtcp.GetStream(), ct);
                     return;
                 }
+                // Neither path worked a moment ago: fail at once instead of dialing again, so a program that retries
+                // in a tight loop (a database looking for its primary) doesn't flood the site with tunnels.
+                if (manual != false && DateTime.UtcNow < _failedUntil)
+                {
+                    how = "not tried: it failed moments ago";
+                    return;
+                }
                 // A tunnel opened just before (the entry's check) goes to the first connection.
                 if (TakeReady() is { } ready)
                 {
@@ -452,6 +459,7 @@ public sealed class LocalForwarder : IDisposable
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 var msg = ex is GatewayException or RelayRefusedException ? ex.Message : ex.GetBaseException().Message;
+                if (how is null) _failedUntil = DateTime.UtcNow + RetryPause;   // no path at all, not a drop mid-way
                 how = (how is null ? "" : how + ", ") + "failed: " + msg;
                 Failed?.Invoke(msg);
             }
@@ -465,7 +473,7 @@ public sealed class LocalForwarder : IDisposable
     }
 
     /// <summary>The network changed: the next connection tries the direct path again (when automatic).</summary>
-    public void ForgetPath() { _path = null; _stalledUntil = default; }
+    public void ForgetPath() { _path = null; _stalledUntil = default; _failedUntil = default; }
 
     /// <summary>
     /// A direct connection whose program sent something and got nothing back for this long, early on (before
@@ -475,6 +483,11 @@ public sealed class LocalForwarder : IDisposable
     public TimeSpan? StallAfter { get; init; } = TimeSpan.FromSeconds(8);
 
     private DateTime _stalledUntil;
+
+    /// <summary>After a connection couldn't be forwarded at all, how long new ones are refused at once.</summary>
+    public TimeSpan RetryPause { get; init; } = TimeSpan.FromSeconds(10);
+
+    private DateTime _failedUntil;
 
     private async Task WatchForSiteAsync()
     {
