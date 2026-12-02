@@ -16,6 +16,10 @@ public partial class McpWindow : Window
     {
         InitializeComponent();
         DataContext = vm;
+        vm.ConfirmRestartClaude = () => ChoiceDialog.Show(this, "Restart Claude Desktop?",
+            "Claude Desktop is open. It has to close while RemoteMan is added, or it puts its old settings back when it quits. " +
+            "RemoteMan closes it (tray included) and opens it again. Your chats are kept.",
+            ["Restart Claude Desktop", "Cancel"], DialogIcon.Question) == 0;
         PreviewKeyDown += (_, e) =>
         {
             var toggle = e.Key == Key.A && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift);

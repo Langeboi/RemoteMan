@@ -112,6 +112,11 @@
                         </TextBlock.Style>
                     </TextBlock>
 
+                    <Button Style="{StaticResource FlatButton}" Content="Open Claude Desktop's logs" Foreground="{StaticResource Link}" HorizontalAlignment="Left"
+                            Padding="0" Margin="0,4,0,0" Command="{Binding OpenClaudeLogsCommand}"
+                            Visibility="{Binding CanOpenClaudeLogs, Converter={StaticResource BoolVis}}"
+                            ToolTip="mcp.log and mcp-server-remoteman.log, plus RemoteMan's own note of each start" />
+
                     <!-- Permissions -->
                     <TextBlock Text="WHAT AI APPS MAY DO" Style="{StaticResource Section}" />
                     <Grid>

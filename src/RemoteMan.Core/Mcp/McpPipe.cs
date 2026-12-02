@@ -142,6 +142,17 @@ public sealed class McpBridge(string version, string? pipeName = null)
     private StreamWriter? _toApp;
     private StreamWriter _out = null!;
 
+    /// <summary>Notes for the bridge log: whether RemoteMan answered (once per change).</summary>
+    public Action<string>? Log { get; init; }
+    private bool? _lastReachable;
+
+    private void Reachable(bool yes)
+    {
+        if (_lastReachable == yes) return;
+        _lastReachable = yes;
+        Log?.Invoke(yes ? "connected to RemoteMan" : "RemoteMan not reachable (not running, or AI apps switched off); answering on its behalf");
+    }
+
     /// <summary>How long to wait for RemoteMan's pipe before answering locally.</summary>
     public TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromMilliseconds(400);
 
@@ -190,8 +201,10 @@ public sealed class McpBridge(string version, string? pipeName = null)
         catch (Exception ex) when (ex is TimeoutException or IOException or UnauthorizedAccessException)
         {
             await pipe.DisposeAsync();
+            Reachable(false);
             return false;
         }
+        Reachable(true);
         lock (_pipeLock)
         {
             _pipe = pipe;
