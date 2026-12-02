@@ -32,6 +32,7 @@ public partial class EntryEditorWindow
     private static string Label(ComboBox box) => (box.SelectedItem as Opt)?.Label ?? "";
     private static string? Text(TextBox b) => string.IsNullOrWhiteSpace(b.Text) ? null : b.Text.Trim();
     private static bool On(CheckBox b) => b.IsChecked == true;
+    private static string SchemeName(WebColorScheme s) => s switch { WebColorScheme.Light => "light", WebColorScheme.System => "follow Windows", _ => "dark" };
 
     // ---------- Tabs ----------
 
@@ -257,6 +258,9 @@ public partial class EntryEditorWindow
         WebIgnoreCert.IsChecked = w.IgnoreCertificateErrors;
         Fill(WebZoom, new[] { 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200 }.Select(z => new Opt(z, $"{z} %")), w.Zoom);
         Fill(WebProfileBox, [new(WebProfile.Shared, "Shared with the other web entries"), new(WebProfile.Own, "Own for this entry"), new(WebProfile.Private, "Private (forgotten when closed)")], w.Profile);
+        Fill(WebSchemeBox, [new(WebColorScheme.Default, $"App setting ({SchemeName(WebTheme.App)})"), new(WebColorScheme.Dark, "Dark"),
+            new(WebColorScheme.Light, "Light"), new(WebColorScheme.System, "Follow Windows")], w.ColorScheme);
+        WebDarken.IsChecked = w.DarkenLightPages;
         WebBasicAuth.IsChecked = w.AnswerBasicAuth;
         WebKeepAlive.IsChecked = w.KeepAliveMinutes > 0; WebKeepMinutes.Text = (w.KeepAliveMinutes > 0 ? w.KeepAliveMinutes : 10).ToString();
         WebAfterLogin.Text = w.AfterLoginUrl; WebCopySelect.IsChecked = w.CopyOnSelect;
@@ -415,6 +419,8 @@ public partial class EntryEditorWindow
         w.IgnoreCertificateErrors = On(WebIgnoreCert);
         w.Zoom = Val(WebZoom, 100);
         w.Profile = Val(WebProfileBox, WebProfile.Shared);
+        w.ColorScheme = Val(WebSchemeBox, WebColorScheme.Default);
+        w.DarkenLightPages = On(WebDarken);
         w.AnswerBasicAuth = On(WebBasicAuth);
         w.KeepAliveMinutes = On(WebKeepAlive) && int.TryParse(WebKeepMinutes.Text, out var m) && m > 0 ? Math.Min(m, 240) : 0;
         w.AfterLoginUrl = Text(WebAfterLogin);
@@ -597,6 +603,8 @@ public partial class EntryEditorWindow
         SecJump.Summary = (JumpBox.SelectedItem as JumpChoice) is { Id: not null } j ? j.Name : "direct";
         SecBrowser.Summary = Join(Val(WebZoom, 100) != 100 ? $"{Val(WebZoom, 100)} %" : null,
             Val(WebProfileBox, WebProfile.Shared) switch { WebProfile.Own => "own cookies", WebProfile.Private => "private", _ => null },
+            Val(WebSchemeBox, WebColorScheme.Default) switch { WebColorScheme.Dark => "dark sites", WebColorScheme.Light => "light sites", WebColorScheme.System => "sites follow Windows", _ => null },
+            On(WebDarken) ? "darkens light pages" : null,
             On(WebKeepAlive) ? $"reloads every {WebKeepMinutes.Text.Trim()} min" : null, Text(WebAfterLogin) is not null ? "opens a page after login" : null,
             On(WebIgnoreCert) ? "ignores certificate errors" : null) is { Length: > 0 } bs ? bs : "defaults";
         SecLoginForm.Summary = !On(WebAutoFill) ? "off" : Join(WebPreset.SelectedItem as string, On(WebAutoSubmit) ? "logs in" : "fills only", On(WebFillTotp) ? "2FA code" : null);

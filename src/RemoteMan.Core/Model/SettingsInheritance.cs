@@ -57,6 +57,7 @@ public static class SettingsInheritance
                 var f = from.Web ?? new WebSettings(); var t = to.Web ??= new WebSettings();
                 t.IgnoreCertificateErrors = f.IgnoreCertificateErrors; t.Zoom = f.Zoom; t.Profile = f.Profile;
                 t.AnswerBasicAuth = f.AnswerBasicAuth; t.KeepAliveMinutes = f.KeepAliveMinutes; t.CopyOnSelect = f.CopyOnSelect;
+                t.ColorScheme = f.ColorScheme; t.DarkenLightPages = f.DarkenLightPages;
                 break;
             }
         }
