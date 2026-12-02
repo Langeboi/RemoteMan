@@ -289,6 +289,19 @@ public sealed class GatewayTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_path_that_just_failed_is_not_dialed_again_at_once()
+    {
+        using var client = Client();
+        using var fwd = new LocalForwarder(client, "lab", ["127.0.0.1:1"]) { RetryPause = TimeSpan.FromSeconds(30) };   // the connector can't reach it
+        var notes = new List<string>();
+        fwd.Trace += m => { lock (notes) notes.Add(m); };
+        Assert.Empty(await RoundTrip(fwd.Port, "a"u8.ToArray()));
+        Assert.Empty(await RoundTrip(fwd.Port, "b"u8.ToArray()));
+        await WaitUntil(() => { lock (notes) return notes.Count(n => n.Contains("closed")) == 2; });
+        lock (notes) Assert.Contains(notes, n => n.Contains("failed moments ago"));
+    }
+
+    [Fact]
     public async Task Tunnels_share_one_connection_and_carry_more_than_a_window()
     {
         using var client = Client();
