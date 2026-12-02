@@ -161,11 +161,15 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             store.OnlineChanged += (_, up) => OnUi(() =>
             {
                 if (!Current()) return;
+                GatewayLog.Write(up ? $"database online: {GatewayService.Instance.Describe(source.DisplayName)}"
+                    : $"database offline: {GatewayService.Instance.Describe(source.DisplayName)}: {store.LastError}");
                 ShowOnlineState(source, store);
                 Message = up ? "Back online" : "Database unreachable: working offline, retrying every 15 seconds";
             });
             await store.OpenAsync();
             if (!Current()) return;
+            GatewayLog.Write(store.IsOnline ? $"database opened: {GatewayService.Instance.Describe(source.DisplayName)}"
+                : $"database offline at start: {GatewayService.Instance.Describe(source.DisplayName)}: {store.LastError}");
             ShowOnlineState(source, store);
             RebuildTree();
             if (startup) OfferReopen();

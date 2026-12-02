@@ -23,6 +23,7 @@ public sealed class GatewayService
         // the direct path again instead of trusting what was true on the old network.
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += (_, _) =>
         {
+            GatewayLog.Write("network changed: trying direct paths again");
             RefreshSoon();
             _paths.Clear();
             foreach (var f in _forwarders.Values) f.ForgetPath();
@@ -134,6 +135,7 @@ public sealed class GatewayService
     {
         if (_cfg is null || _cfg.Mode == mode) return;
         _cfg.Mode = mode;
+        GatewayLog.Write($"switch set to {mode}");
         _paths.Clear();
         // Open connections on the path that's now switched off are closed, so the database and sessions reconnect
         // on the new one right away instead of staying on the old path until they happen to drop.
@@ -253,6 +255,7 @@ public sealed class GatewayService
         {
             var f = new LocalForwarder(Client, site, targets, directFirst);
             f.Failed += m => Problem?.Invoke(m);
+            f.Trace += m => GatewayLog.Write($"{site}: {m}");
             f.Used += direct => RecordPath(site, direct);
             // Back on site: the database's connections still on the gateway are closed so it reconnects directly
             // and the gateway goes idle. Sessions keep their tunnel until they close; their next connect is direct.
@@ -350,5 +353,30 @@ public sealed class GatewayService
         if (e.Kind == EntryKind.Web && Uri.TryCreate(url, UriKind.Absolute, out var u)) fallback = u.Port > 0 ? u.Port : u.Scheme == "http" ? 80 : 443;
         return endpoints.Where(x => !string.IsNullOrWhiteSpace(x.Host))
             .Select(x => GatewayProtocol.FormatTarget(x.Host.Trim(), x.Port > 0 ? x.Port : fallback)).Distinct().ToList();
+    }
+}
+
+/// <summary>
+/// %LOCALAPPDATA%\RemoteMan\gateway.log: each forwarded connection's path and outcome, so "why won't the database
+/// connect" can be read instead of guessed. Kept under 1 MB (the previous file is gateway.log.1).
+/// </summary>
+internal static class GatewayLog
+{
+    private static readonly object Gate = new();
+    public static string File => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RemoteMan", "gateway.log");
+
+    public static void Write(string line)
+    {
+        try
+        {
+            lock (Gate)
+            {
+                var f = new System.IO.FileInfo(File);
+                f.Directory?.Create();
+                if (f.Exists && f.Length > 1_000_000) System.IO.File.Move(f.FullName, f.FullName + ".1", overwrite: true);
+                System.IO.File.AppendAllText(f.FullName, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {line}{Environment.NewLine}");
+            }
+        }
+        catch { }
     }
 }

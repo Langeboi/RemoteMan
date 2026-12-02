@@ -369,8 +369,16 @@ public sealed class LocalForwarder : IDisposable
         return n;
     }
 
+    /// <summary>One line per step of each connection (which path, how long, how it ended), for a log file.</summary>
+    public event Action<string>? Trace;
+
+    private void Note(long started, string what) =>
+        Trace?.Invoke($"{string.Join(",", Targets)} [{Environment.TickCount64 - started} ms] {what}");
+
     private async Task ServeAsync(TcpClient local)
     {
+        var started = Environment.TickCount64;
+        string? how = null;
         using var connCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
         var live = new Live(connCts, local);
         _live[live] = 0;
@@ -388,6 +396,7 @@ public sealed class LocalForwarder : IDisposable
                     LastPath = dtarget;
                     live.Direct = true;
                     Used?.Invoke(true);
+                    Note(started, how = $"direct to {dtarget} (gateway switched off)");
                     using (dtcp) await BridgeAsync(local.GetStream(), dtcp.GetStream(), ct);
                     return;
                 }
@@ -399,16 +408,21 @@ public sealed class LocalForwarder : IDisposable
                         LastPath = $"{ready.Target} via {Site}";
                         live.Direct = false;
                         Used?.Invoke(false);
+                        Note(started, how = $"via {Site} (tunnel opened earlier) to {ready.Target}");
                         await ready.PumpAsync(local.GetStream(), ct);
                     }
                     return;
                 }
                 var tryDirect = manual != true && DirectFirst && DateTime.UtcNow >= _stalledUntil
                     && (_path is not { } p || p.Direct || DateTime.UtcNow - p.At > OffSiteMemory);
+                if (!tryDirect) Note(started, manual == true ? "gateway switched on: skipping the direct try"
+                    : DateTime.UtcNow < _stalledUntil ? "direct stalled earlier: skipping the direct try" : "off-site lately: skipping the direct try");
                 if (tryDirect)
                 {
-                    if (await DialDirectAsync(ct) is var (tcp, target))
+                    if (await DialDirectAsync(ct) is not var (tcp, target)) Note(started, "no direct answer");
+                    else
                     {
+                        Note(started, how = $"direct to {target}");
                         _path = (DateTime.UtcNow, true);
                         LastPath = target;
                         live.Direct = true;
@@ -422,12 +436,14 @@ public sealed class LocalForwarder : IDisposable
                             _stalledUntil = DateTime.UtcNow + OffSiteMemory;
                             _path = (DateTime.UtcNow, false);
                             Failed?.Invoke($"{target} accepts connections from this network but doesn't answer them; using {Site} for it for now.");
+                            how += ", stalled (nothing came back)";
                         }
                         return;
                     }
                 }
                 using var tunnel = await _client.OpenAsync(Site, Targets, ct);
                 if (DirectFirst) _path = (DateTime.UtcNow, false);
+                Note(started, how = $"via {Site} to {tunnel.Target}");
                 LastPath = $"{tunnel.Target} via {Site}";
                 live.Direct = false;
                 Used?.Invoke(false);
@@ -435,10 +451,16 @@ public sealed class LocalForwarder : IDisposable
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                Failed?.Invoke(ex is GatewayException or RelayRefusedException ? ex.Message : ex.GetBaseException().Message);
+                var msg = ex is GatewayException or RelayRefusedException ? ex.Message : ex.GetBaseException().Message;
+                how = (how is null ? "" : how + ", ") + "failed: " + msg;
+                Failed?.Invoke(msg);
             }
             catch { }
-            finally { _live.TryRemove(live, out _); }
+            finally
+            {
+                _live.TryRemove(live, out _);
+                Note(started, $"closed ({how ?? "before a path was chosen"})");
+            }
         }
     }
 
