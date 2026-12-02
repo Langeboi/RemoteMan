@@ -237,15 +237,31 @@ public sealed partial class MainViewModel
 
     // ---------------- presence ----------------
 
-    /// <summary>Avatars in the title bar: you first, then everyone else with a live heartbeat.</summary>
+    /// <summary>
+    /// Title bar avatars: you first, then teammates sorted by name. Presence arrives in heartbeat order, so the
+    /// list is only touched when who is online actually changes; otherwise the avatars would shuffle every beat.
+    /// </summary>
     private void RefreshOnlineUsers()
     {
-        OnlineUsers.Clear();
-        if (_store is null || !IsSharedSource) return;
-        var now = DateTimeOffset.UtcNow;
-        var me = new Presence(_store.User, Environment.MachineName, Guid.Empty, PresenceState.Viewing, now);
-        OnlineUsers.Add(new PresenceChip(me.Initials, $"{_store.User} (you)", PresenceChip.ColorFor(_store.User)));
-        foreach (var p in _store.Presence.Where(p => p.IsAlive(now) && p.User != _store.User).GroupBy(p => p.User).Select(g => g.First()).Take(6))
-            OnlineUsers.Add(new PresenceChip(p.Initials, $"{p.User}: click to send a message", PresenceChip.ColorFor(p.User), p.User));
+        var wanted = new List<PresenceChip>();
+        if (_store is not null && IsSharedSource)
+        {
+            var now = DateTimeOffset.UtcNow;
+            var me = new Presence(_store.User, Environment.MachineName, Guid.Empty, PresenceState.Viewing, now);
+            wanted.Add(new PresenceChip(me.Initials, $"{_store.User} (you)", PresenceChip.ColorFor(_store.User)));
+            foreach (var p in _store.Presence.Where(p => p.IsAlive(now) && !string.Equals(p.User, _store.User, StringComparison.OrdinalIgnoreCase))
+                         .GroupBy(p => p.User, StringComparer.OrdinalIgnoreCase).Select(g => g.First())
+                         .OrderBy(p => p.User, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.User, StringComparer.Ordinal).Take(6))
+                wanted.Add(new PresenceChip(p.Initials, $"{p.User}: click to send a message", PresenceChip.ColorFor(p.User), p.User));
+        }
+        SyncChips(OnlineUsers, wanted);
+    }
+
+    /// <summary>Makes <paramref name="target"/> match <paramref name="wanted"/>, leaving it alone when nothing changed.</summary>
+    private static void SyncChips(ObservableCollection<PresenceChip> target, IReadOnlyList<PresenceChip> wanted)
+    {
+        if (target.SequenceEqual(wanted)) return;
+        target.Clear();
+        foreach (var c in wanted) target.Add(c);
     }
 }
