@@ -26,6 +26,35 @@ namespace RemoteMan.Gateway;
 /// </summary>
 public static class GatewayProtocol
 {
+    /// <summary>
+    /// A direct TCP connection the way database drivers and Windows tools make one: each address of the host in
+    /// turn, on a plain IPv4 or IPv6 socket of its own family (not a dual-mode IPv6 socket carrying IPv4, which
+    /// some security software and VPN filters handle differently). Null when none answers before
+    /// <paramref name="timeout"/>; throws only when <paramref name="ct"/> is cancelled.
+    /// </summary>
+    public static async Task<System.Net.Sockets.TcpClient?> DialAsync(string host, int port, CancellationToken timeout, CancellationToken ct)
+    {
+        System.Net.IPAddress[] addresses;
+        try
+        {
+            addresses = System.Net.IPAddress.TryParse(host.Trim('[', ']'), out var ip) ? [ip]
+                : await System.Net.Dns.GetHostAddressesAsync(host, timeout);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested) { return null; }
+        foreach (var address in addresses.OrderBy(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? 1 : 0))
+        {
+            var tcp = new System.Net.Sockets.TcpClient(address.AddressFamily) { NoDelay = true };
+            try
+            {
+                await tcp.ConnectAsync(address, port, timeout);
+                return tcp;
+            }
+            catch (Exception) when (!ct.IsCancellationRequested) { tcp.Dispose(); }
+            if (timeout.IsCancellationRequested) break;
+        }
+        return null;
+    }
+
     public const string ConnectorPath = "/v1/connector";
     public const string AcceptPath = "/v1/accept/";
     public const string ConnectPath = "/v1/connect";

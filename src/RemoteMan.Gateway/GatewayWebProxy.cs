@@ -187,20 +187,10 @@ public sealed class GatewayWebProxy : IDisposable
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(timeout);
-        var tcp = new TcpClient { NoDelay = true };
-        try
-        {
-            await tcp.ConnectAsync(host, port, cts.Token);
-            Used?.Invoke(true);
-            return new DirectRemote(tcp);
-        }
-        catch (Exception) when (!ct.IsCancellationRequested)
-        {
-            tcp.Dispose();
-            return null;
-        }
+        if (await GatewayProtocol.DialAsync(host, port, cts.Token, ct) is not { } tcp) return null;
+        Used?.Invoke(true);
+        return new DirectRemote(tcp);
     }
-
     private async Task<(IRemote?, string?)> GatewayAsync(string host, int port, CancellationToken ct)
     {
         try

@@ -504,15 +504,9 @@ public sealed class LocalForwarder : IDisposable
         foreach (var t in Targets)
         {
             if (GatewayProtocol.ParseTarget(t) is not var (host, port)) continue;
-            var tcp = new TcpClient { NoDelay = true };
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(timeout ?? DirectTimeout);
-            try
-            {
-                await tcp.ConnectAsync(host, port, cts.Token);
-                return (tcp, t);
-            }
-            catch (Exception ex) when (ex is SocketException or OperationCanceledException && !ct.IsCancellationRequested) { tcp.Dispose(); }
+            if (await GatewayProtocol.DialAsync(host, port, cts.Token, ct) is { } tcp) return (tcp, t);
         }
         return null;
     }
