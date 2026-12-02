@@ -33,6 +33,9 @@ public sealed class PostgresDataSource : SqlDataSource
             var b = new NpgsqlConnectionStringBuilder(cs);
             if (string.IsNullOrEmpty(b.ApplicationName))
                 b.ApplicationName = "RemoteMan " + (System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "");
+            // Pooled connections send a keepalive now and then, so one whose server went away (a reboot behind a
+            // tunnel, where no reset ever arrives) is noticed and dropped instead of hanging the next query.
+            if (b.KeepAlive == 0) b.KeepAlive = 30;
             return b.ConnectionString;
         }
         catch (ArgumentException)

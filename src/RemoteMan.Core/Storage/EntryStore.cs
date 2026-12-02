@@ -49,6 +49,8 @@ public sealed class EntryStore : IAsyncDisposable
 
     /// <summary>How often to try the database again while offline.</summary>
     public TimeSpan ReconnectInterval { get; set; } = TimeSpan.FromSeconds(15);
+    /// <summary>How long one reconnect attempt may take before it's given up (the next one starts on the timer).</summary>
+    public TimeSpan ProbeTimeout { get; set; } = TimeSpan.FromSeconds(60);
 
     public bool IsOnline => Volatile.Read(ref _online) == 1;
 
@@ -255,7 +257,12 @@ public sealed class EntryStore : IAsyncDisposable
     private async Task ProbeAsync()
     {
         if (IsOnline || Interlocked.Exchange(ref _probing, 1) == 1) return;
-        try { await ConnectAndLoadAsync(full: _fromCache || !_initialized, _cts.Token); }
+        // Bounded, so an attempt stuck on a connection whose server vanished (a reboot behind a tunnel) can't
+        // block every later one and leave the store offline for good.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+        limit.CancelAfter(ProbeTimeout);
+        try { await ConnectAndLoadAsync(full: _fromCache || !_initialized, limit.Token).WaitAsync(limit.Token); }
+        catch (OperationCanceledException) when (!_cts.IsCancellationRequested) { LastError = $"no answer within {ProbeTimeout.TotalSeconds:0} s"; }
         catch (Exception ex) { LastError = Innermost(ex).Message; /* still offline: the timer tries again */ }
         finally { Volatile.Write(ref _probing, 0); }
     }
