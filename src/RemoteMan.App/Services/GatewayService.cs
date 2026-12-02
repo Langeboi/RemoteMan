@@ -292,7 +292,8 @@ public sealed class GatewayService
     public DataSourceFactory.Route? RouteFor(DataSourceConfig cfg, string? site = null)
     {
         site ??= cfg.GatewaySite;
-        if (site is not { Length: > 0 } || cfg.Kind == DataSourceKind.Sqlite || _client is null) return null;
+        // Switched off: the database connects on its own, exactly as without a gateway (no local forwarder between).
+        if (site is not { Length: > 0 } || cfg.Kind == DataSourceKind.Sqlite || _client is null || Mode == GatewayMode.Disconnected) return null;
         var always = cfg.GatewaySite is { Length: > 0 } && cfg.GatewayAlways;
         return (host, port) =>
         {

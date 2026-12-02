@@ -81,8 +81,13 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         gw.Configure(_settings.Gateway);
         gw.Problem += m => OnUi(() => Message = $"Gateway: {m}");
         gw.UsageSummary = () => GatewayUsage(_settings.Active);
+        var lastMode = gw.Mode;
         gw.ModeChanged += () => OnUi(() =>
         {
+            // Into or out of Disconnected: the database reopens, without or with its gateway forwarders.
+            var reopen = (lastMode == GatewayMode.Disconnected) != (gw.Mode == GatewayMode.Disconnected);
+            lastMode = gw.Mode;
+            if (reopen) _ = ReloadDataSourceAsync();
             try { _settings.Save(); } catch (Exception ex) { Message = $"Could not save settings: {ex.Message}"; }
             Message = gw.Mode switch
             {
