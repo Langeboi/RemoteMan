@@ -366,10 +366,12 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         if (_store is null) return;
         foreach (var n in _nodes.Values)
         {
-            n.People.Clear();
             // Only teammates with a session open to the entry; selecting or editing it doesn't put them on it.
-            foreach (var p in _store.ConnectedTo(n.Id))
-                n.People.Add(new PresenceChip(p.Initials, $"{p.User} ({p.Machine}) is connected", PresenceChip.ColorFor(p.User)));
+            // Sorted, and only rebuilt when it changes, so the chips don't shuffle on every heartbeat.
+            SyncChips(n.People, _store.ConnectedTo(n.Id)
+                .OrderBy(p => p.User, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Machine, StringComparer.OrdinalIgnoreCase)
+                .Select(p => new PresenceChip(p.Initials, $"{p.User} ({p.Machine}) is connected", PresenceChip.ColorFor(p.User)))
+                .ToList());
             n.Badge = n.People.Count == 0 ? null
                 : n.People[0] with { Initials = n.People[0].Initials[..1], ToolTip = string.Join("\n", n.People.Select(c => c.ToolTip)) };
         }
