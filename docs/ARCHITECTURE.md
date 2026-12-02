@@ -155,7 +155,10 @@ RemoteMan doesn't talk to any AI provider itself. It is a Model Context Protocol
 - **Terminal output**: SSH tabs keep a plain-text tail (`TerminalTail`, escape codes stripped), returned
   inside `<terminal_output>` and marked as untrusted data in the tool description and server instructions.
 - **Client setup** (`McpClients`): writes `mcpServers.remoteman` into Claude Desktop's config (normal and
-  Microsoft Store installs, a `.bak` copy kept) and copies the `claude mcp add` command, VS Code `servers`
+  Microsoft Store installs, a `.bak` copy kept, read back to check). Claude Desktop rewrites that file with its own
+  settings when it quits, so a running Claude (tray included) is closed first, after asking, and started again
+  (Store installs by their app id); the box then waits for it to connect and, if it doesn't, says whether Claude
+  started the bridge at all (`%LOCALAPPDATA%\RemoteMan\mcp-bridge.log`) and opens Claude's MCP logs and copies the `claude mcp add` command, VS Code `servers`
   JSON or the generic `mcpServers` JSON. The installed exe path (`…\current\RemoteMan.exe`) stays the same
   across updates.
 

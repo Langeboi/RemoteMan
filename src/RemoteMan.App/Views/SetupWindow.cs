@@ -440,11 +440,17 @@ public sealed class SetupWindow : Window
             "read the SSH sessions you have open and check Zabbix and Oxidized. Passwords and keys are never shared.");
         p.Children.Add(_mcpOn);
         var add = new Button { Content = "Add to Claude Desktop", HorizontalAlignment = HorizontalAlignment.Left };
-        add.Click += (_, _) =>
+        add.Click += async (_, _) =>
         {
             _mcpOn.IsChecked = true;
-            var (ok, text) = McpClients.AddToClaudeDesktop();
-            ShowResult(_mcpResult, text, ok);
+            add.IsEnabled = false;
+            ShowResult(_mcpResult, "Adding to Claude Desktop…", null);
+            var (ok, text, _) = await McpClients.AddToClaudeDesktopAsync(() => ChoiceDialog.Show(this, "Restart Claude Desktop?",
+                "Claude Desktop is open. It has to close while RemoteMan is added, or it puts its old settings back when it quits. " +
+                "RemoteMan closes it and opens it again. Your chats are kept.", ["Restart Claude Desktop", "Cancel"], DialogIcon.Question) == 0);
+            // RemoteMan itself starts listening once setup is done, so Claude connects from then on.
+            ShowResult(_mcpResult, ok ? text.Replace(" waiting for it to connect…", " it connects once RemoteMan is running.") : text, ok);
+            add.IsEnabled = true;
         };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 14, 0, 0) };
         row.Children.Add(add);

@@ -59,10 +59,38 @@ public static class Program
         {
             using var stdin = Console.OpenStandardInput();
             using var stdout = Console.OpenStandardOutput();
-            new RemoteMan.Core.Mcp.McpBridge(version).RunAsync(stdin, stdout).GetAwaiter().GetResult();
+            // A note per start, so "did Claude even start RemoteMan?" has an answer (AI box and the log file).
+            Services.McpClients.LogBridge($"started by an AI app (version {version}, parent pid {ParentPid()})");
+            new RemoteMan.Core.Mcp.McpBridge(version) { Log = Services.McpClients.LogBridge }.RunAsync(stdin, stdout).GetAwaiter().GetResult();
+            Services.McpClients.LogBridge("AI app closed the connection");
         }
-        catch (Exception ex) { WriteLog(ex, "MCP bridge"); }
+        catch (Exception ex)
+        {
+            Services.McpClients.LogBridge($"failed: {ex.GetBaseException().Message}");
+            WriteLog(ex, "MCP bridge");
+        }
     }
+
+    private static string ParentPid()
+    {
+        try
+        {
+            using var p = System.Diagnostics.Process.GetCurrentProcess();
+            var info = new ProcessBasicInformation();
+            return NtQueryInformationProcess(p.Handle, 0, ref info, System.Runtime.InteropServices.Marshal.SizeOf(info), out _) == 0
+                ? info.InheritedFromUniqueProcessId.ToString() : "?";
+        }
+        catch (Exception) { return "?"; }
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct ProcessBasicInformation
+    {
+        public IntPtr ExitStatus, PebBaseAddress, AffinityMask, BasePriority, UniqueProcessId, InheritedFromUniqueProcessId;
+    }
+
+    [System.Runtime.InteropServices.DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationProcess(IntPtr process, int infoClass, ref ProcessBasicInformation info, int size, out int returned);
 
     /// <summary>A startup failure would otherwise exit silently: save it and show it.</summary>
     private static void ReportCrash(Exception? ex)

@@ -136,13 +136,66 @@ public sealed partial class McpViewModel : ObservableObject, IDisposable
 
     // ---------------- connect an AI app ----------------
 
+    /// <summary>Asks before Claude Desktop is closed and reopened (set by the window).</summary>
+    public Func<bool>? ConfirmRestartClaude { get; set; }
+
+    [ObservableProperty] private bool _canOpenClaudeLogs;
+    private CancellationTokenSource? _watch;
+
     [RelayCommand]
-    private void AddToClaudeDesktop()
+    private async Task AddToClaudeDesktopAsync()
     {
         if (!Enabled) Enabled = true;
-        var (ok, text) = McpClients.AddToClaudeDesktop();
+        _watch?.Cancel();
+        CanOpenClaudeLogs = false;
+        SetupOk = true;
+        SetupResult = "Adding to Claude Desktop…";
+        var since = DateTime.Now;
+        var (ok, text, restarted) = await McpClients.AddToClaudeDesktopAsync(() => ConfirmRestartClaude?.Invoke() ?? true);
         SetupOk = ok;
         SetupResult = text;
+        if (ok && restarted) await WaitForClaudeAsync(since);
+    }
+
+    /// <summary>After reopening Claude: say when it connected, or what to check when it didn't.</summary>
+    private async Task WaitForClaudeAsync(DateTime since)
+    {
+        var cts = _watch = new CancellationTokenSource();
+        try
+        {
+            for (var i = 0; i < 60 && !cts.IsCancellationRequested; i++)
+            {
+                if (Clients.Any(c => Pretty(c) == "Claude Desktop"))
+                {
+                    SetupOk = true;
+                    SetupResult = "Claude Desktop is connected. Ask it something like \"which of my RemoteMan entries have Zabbix problems?\"";
+                    return;
+                }
+                await Task.Delay(1000, cts.Token);
+            }
+        }
+        catch (OperationCanceledException) { return; }
+        SetupOk = false;
+        CanOpenClaudeLogs = true;
+        SetupResult = McpClients.LastBridgeStart is { } started && started >= since
+            ? "Claude Desktop started RemoteMan's MCP server but it didn't connect. Make sure this RemoteMan is the one running, then quit Claude Desktop from its tray icon and open it again."
+            : "Claude Desktop hasn't started RemoteMan's MCP server. In Claude Desktop check Settings > Developer: RemoteMan should be listed (an error shows there). " +
+              "If it isn't listed, local MCP servers may be switched off for your account, or Claude didn't fully restart (quit it from the tray icon). Open the logs for details.";
+    }
+
+    /// <summary>Opens Claude Desktop's log folder (mcp.log, mcp-server-remoteman.log) and RemoteMan's bridge log.</summary>
+    [RelayCommand]
+    private void OpenClaudeLogs()
+    {
+        var folder = McpClients.ClaudeDesktopLogFolders().FirstOrDefault(System.IO.Directory.Exists);
+        try
+        {
+            if (folder is not null) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(folder) { UseShellExecute = true });
+            if (System.IO.File.Exists(McpClients.BridgeLog))
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(McpClients.BridgeLog) { UseShellExecute = true });
+            if (folder is null && !System.IO.File.Exists(McpClients.BridgeLog)) StatusMessage?.Invoke("No Claude Desktop logs found yet");
+        }
+        catch (Exception ex) { StatusMessage?.Invoke($"Couldn't open the logs: {ex.Message}"); }
     }
 
     [RelayCommand] private void CopyClaudeCode() => Copy(McpClients.ClaudeCodeCommand, "Copied. Paste it in a terminal where Claude Code is installed.");
@@ -179,6 +232,7 @@ public sealed partial class McpViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _watch?.Cancel();
         _listener?.Dispose();
         _listener = null;
     }
