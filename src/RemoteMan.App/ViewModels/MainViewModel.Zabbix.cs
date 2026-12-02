@@ -111,11 +111,18 @@ public sealed partial class MainViewModel
             {
                 if (n.IsFolder)
                 {
-                    n.ProblemCount = Walk(n.Children, out var h);
-                    n.ProblemCountHigh = h;
+                    var all = Walk(n.Children, out var h);
+                    var direct = 0;
+                    var directHigh = false;
+                    foreach (var c in n.Children)
+                    {
+                        if (c.IsFolder || c.Health is not ("warn" or "high" or "unreach")) continue;
+                        direct++;
+                        directHigh |= c.Health == "high";
+                    }
                     n.Health = null;
-                    n.HealthTip = n.ProblemCount > 0 ? $"{n.ProblemCount} host{(n.ProblemCount == 1 ? "" : "s")} with problems" : null;
-                    bad += n.ProblemCount;
+                    n.SetProblems(direct, directHigh, all, h);
+                    bad += all;
                     high |= h;
                     continue;
                 }
