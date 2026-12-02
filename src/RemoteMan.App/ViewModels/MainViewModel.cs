@@ -364,6 +364,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private void ApplyPresence()
     {
         if (_store is null) return;
+        // Everyone online gets a color nobody else online has, before any chip is built.
+        UserColors.SetOnline(_store.Presence.Where(p => p.IsAlive(DateTimeOffset.UtcNow)).Select(p => p.User).Append(_store.User));
         foreach (var n in _nodes.Values)
         {
             // Only teammates with a session open to the entry; selecting or editing it doesn't put them on it.
