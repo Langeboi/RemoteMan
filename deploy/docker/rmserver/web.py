@@ -481,6 +481,11 @@ class Admin:
             msg = str(e)
             if "password authentication failed" in msg or "does not exist" in msg or "not permitted" in msg:
                 raise Http(401, "Wrong login or password.")
+            # PostgreSQL answers this way for a name that isn't a RemoteMan login at all (the rules only let in
+            # members of the RemoteMan groups): the server is fine, the login isn't one.
+            if "no pg_hba.conf entry" in msg:
+                raise Http(401, f"\"{user}\" isn't a RemoteMan login on this server. Use the one you sign in to RemoteMan with, "
+                                f"or the shared \"{C.APP_USER}\" login (its password is in docker compose logs).")
             raise Http(503, "The database on this server isn't answering. " + msg.strip().splitlines()[-1])
         except psycopg2.Error as e:
             raise Http(403, (e.diag.message_primary or str(e)).strip())
