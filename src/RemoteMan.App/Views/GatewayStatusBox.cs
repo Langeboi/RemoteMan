@@ -126,7 +126,8 @@ public sealed class GatewayStatusBox : Border
             GatewayState.Connecting => ("Connecting", "Accent"),
             _ when gw.LiveSites.Count == 0 => ("No sites", "Warn"),
             _ when siteInfo is { Online: false } => ("Site offline", "Warn"),
-            _ when opening => ("Opening tunnel", "Accent"),
+            // A new tunnel is routine: the gateway stays green while it opens, rather than flashing a "busy" colour.
+            _ when opening => (open > 0 ? "Connected, opening one more" : "Opening a tunnel", "Ok"),
             _ when open > 0 => ("Connected", "Ok"),
             _ => ("Ready", "Ok"),
         };
@@ -143,10 +144,9 @@ public sealed class GatewayStatusBox : Border
             GatewayState.Down => FlowMode.RelayDown,
             GatewayState.Connecting => FlowMode.Waiting,
             _ when siteInfo is null || !siteInfo.Online => FlowMode.SiteDown,
-            _ when opening => FlowMode.Waiting,
             _ => FlowMode.Up,
         };
-        _flow.Activity = open + (gw.InPerSecond + gw.OutPerSecond) / 20_000.0;
+        _flow.Activity = open + (opening ? 1 : 0) + (gw.InPerSecond + gw.OutPerSecond) / 20_000.0;
 
         _error.Text = gw.Error ?? "";
         _error.Visibility = gw.State == GatewayState.Down && gw.Error is not null ? Visibility.Visible : Visibility.Collapsed;
