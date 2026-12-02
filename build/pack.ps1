@@ -31,6 +31,8 @@ if ($ReleaseNotes) { $vpkArgs += @('--releaseNotes', $ReleaseNotes) }
 if ($Channel) { $vpkArgs += @('--channel', $Channel) }
 
 # Code signing, only when a certificate is configured (CI secrets); otherwise the build is unsigned.
+# vpk signs every .exe and .dll in the package (ours and Update.exe/Setup.exe), not just RemoteMan.exe:
+# Smart App Control checks each DLL as it loads, so a signed exe alone isn't enough.
 #  - Azure Trusted Signing: AZURE_SIGNING_ENDPOINT, AZURE_SIGNING_ACCOUNT, AZURE_SIGNING_PROFILE, plus
 #    AZURE_TENANT_ID / AZURE_CLIENT_ID / AZURE_CLIENT_SECRET of an app registration with the
 #    "Trusted Signing Certificate Profile Signer" role.
@@ -49,7 +51,10 @@ elseif ($env:SIGN_PFX_BASE64) {
     Write-Host 'Signing with the .pfx certificate'
 }
 else {
-    Write-Host 'No signing certificate configured: building an unsigned installer.'
+    # Unsigned DLLs are blocked outright on PCs with Smart App Control on, or with an App Control (WDAC) policy:
+    # RemoteMan then fails at start with "An Application Control policy has blocked this file" (see docs/code-signing.md).
+    $msg = 'No signing certificate configured: building an unsigned installer. It will not start on PCs with Smart App Control or App Control for Business on (see docs/code-signing.md).'
+    if ($env:GITHUB_ACTIONS) { Write-Host "::warning title=Unsigned build::$msg" } else { Write-Warning $msg }
 }
 
 vpk @vpkArgs

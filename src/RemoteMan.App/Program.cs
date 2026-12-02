@@ -35,6 +35,9 @@ public static class Program
             var app = new App();
             app.DispatcherUnhandledException += (_, e) =>
             {
+                // A blocked DLL can't be carried on from: every use of it fails the same way, and at startup there's
+                // no window yet, so the process would stay running with nothing on screen. Explain and exit.
+                if (BlockedByAppControl(e.Exception) is not null) { ReportCrash(e.Exception); return; }
                 // An error inside the UI shouldn't take open sessions down with it: log, tell, carry on.
                 WriteLog(e.Exception);
                 e.Handled = true;
@@ -66,15 +69,59 @@ public static class Program
     {
         if (ex is null) return;
         WriteLog(ex);
-        ShowError("RemoteMan couldn't start", ex.GetBaseException().Message);
+        if (BlockedByAppControl(ex) is { } blocked)
+            ShowError("Windows blocked RemoteMan", BlockedMessage(blocked), withLog: false);
+        else
+            ShowError("RemoteMan couldn't start", ex.GetBaseException().Message);
         Environment.Exit(1);
     }
 
+    // ── Blocked by Smart App Control or an App Control (WDAC) policy ──────────────────────────────────────────
+    // Windows refuses to load a file it doesn't trust: unsigned, and (for Smart App Control) not yet known to
+    // Microsoft's cloud reputation service. The loader then throws FileLoadException with one of these codes.
+    // Nothing in the app can work around it; the fix is a signed build. Until then, say what happened in plain
+    // words instead of a raw loader error. This code lives in RemoteMan.dll and touches no other assembly, so it
+    // still runs when RemoteMan.Core.dll (or any other of our DLLs) is the file that was blocked.
+
+    private static readonly HashSet<int> AppControlErrors =
+    [
+        4551, // ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION: "An Application Control policy has blocked this file."
+        4580, // ERROR_SYSTEM_INTEGRITY_REPUTATION_MALICIOUS
+        4581, // ERROR_SYSTEM_INTEGRITY_REPUTATION_PUA
+        4582, // ERROR_SYSTEM_INTEGRITY_REPUTATION_DANGEROUS_EXT
+        4583, // ERROR_SYSTEM_INTEGRITY_REPUTATION_OFFLINE
+    ];
+
+    /// <summary>The blocked file's name when <paramref name="ex"/> (or an exception inside it) is an App Control block.</summary>
+    internal static string? BlockedByAppControl(Exception ex)
+    {
+        for (Exception? e = ex; e is not null; e = e.InnerException)
+        {
+            // HRESULT_FROM_WIN32(code) = 0x8007xxxx.
+            if ((uint)e.HResult >> 16 == 0x8007 && AppControlErrors.Contains(e.HResult & 0xFFFF))
+                return Path.GetFileName((e as FileLoadException)?.FileName ?? "") is { Length: > 0 } name ? name : "a RemoteMan file";
+            if (e is AggregateException agg)
+                foreach (var inner in agg.InnerExceptions)
+                    if (BlockedByAppControl(inner) is { } found) return found;
+        }
+        return null;
+    }
+
+    private static string BlockedMessage(string file) =>
+        $"Windows wouldn't let RemoteMan load {file}: \"An Application Control policy has blocked this file.\"\n\n" +
+        "This build of RemoteMan isn't code-signed yet, and this PC only runs signed or well-known apps. " +
+        "That's Smart App Control on a personal PC, or an App Control policy on a work or school PC.\n\n" +
+        "What you can do:\n" +
+        "• Personal PC: Windows Security > App & browser control > Smart App Control settings. " +
+        "If it's On, RemoteMan can't run until a signed build is out (or you turn Smart App Control off).\n" +
+        "• Work or school PC: your IT department controls this policy; ask them to allow RemoteMan.\n\n" +
+        $"Details were saved to {CrashLog}";
+
     /// <summary>The themed error box, with a button to open the log. Falls back to the plain Windows box
     /// if WPF itself is what broke.</summary>
-    private static void ShowError(string title, string message)
+    private static void ShowError(string title, string message, bool withLog = true)
     {
-        var text = $"{message}\n\nDetails were saved to {CrashLog}";
+        var text = withLog ? $"{message}\n\nDetails were saved to {CrashLog}" : message;
         try
         {
             if (Views.ChoiceDialog.Show(null, title, text, ["OK", "Open log"], Views.DialogIcon.Error) == 1)
