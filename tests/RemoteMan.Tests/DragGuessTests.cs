@@ -43,4 +43,20 @@ public class DragGuessTests
         Assert.False(DragGuess.GrabbedSpotFollowed([], []));
         Assert.False(DragGuess.GrabbedSpotFollowed(Fill(0, 0, 0, 256), Fill(0, 0, 0, 64)));
     }
+
+    [Fact]
+    public void CompressionNoiseStillCountsAsTheSameSpot()
+    {
+        Assert.True(DragGuess.GrabbedSpotFollowed(Fill(40, 40, 40), Fill(52, 30, 48)));
+    }
+
+    [Fact]
+    public void FlatPatchesHaveNoDetailButTextDoes()
+    {
+        Assert.False(DragGuess.HasDetail(Fill(12, 12, 12)));
+        Assert.False(DragGuess.HasDetail([]));
+        var text = Fill(12, 12, 12);
+        text[40] = text[41] = text[42] = 220;
+        Assert.True(DragGuess.HasDetail(text));
+    }
 }
