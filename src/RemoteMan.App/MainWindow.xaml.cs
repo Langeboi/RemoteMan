@@ -96,6 +96,10 @@ public partial class MainWindow : Window
         _vm.AskReopen = AskReopen;
         _vm.AskMove = AskMove;
         PreviewKeyDown += OnWindowKeyDown;
+        // Window shortcuts (F2, Delete, Ctrl+D, Ctrl+W, ...) act on the tree and tabs: while a session has the
+        // keyboard they go to the session instead.
+        foreach (var kb in InputBindings.OfType<KeyBinding>().ToList())
+            kb.Gesture = new OutsideSessionKeyGesture(kb.Key, kb.Modifiers, ev => SessionKeys.FromSession(ev, IsInSession));
         SetUpSessionFocus();
         SetUpChat();
         SetUpGatewayPill();
@@ -670,6 +674,24 @@ public partial class MainWindow : Window
     private void OnWindowKeyDown(object sender, KeyEventArgs e)
     {
         var mods = Keyboard.Modifiers;
+        if (SessionKeys.FromSession(e, IsInSession))
+        {
+            // A session has the keyboard: its keys are its own (Ctrl+K clears the line in a shell, Ctrl+W deletes a
+            // word...). RemoteMan keeps only Ctrl+Tab / Ctrl+Shift+Tab to switch tabs, and in a terminal the
+            // Ctrl+Shift chords, which a terminal can't tell apart from plain Ctrl anyway.
+            if (SessionKeys.IsTabSwitch(e.Key, mods))
+            {
+                if (CycleTab(mods.HasFlag(ModifierKeys.Shift) ? -1 : 1)) e.Handled = true;
+            }
+            else if (SessionKeys.IsTerminalChord(e.Key, mods) && IsInTerminal(e))
+            {
+                // Ctrl+Shift+K: search from inside a terminal. Ctrl+Shift+A: the AI panel. The rest (files, snippets,
+                // broadcast, find in terminal) belong to the terminal view itself and go on to it.
+                if (e.Key == Key.K) { OpenSearch(); e.Handled = true; }
+                else if (e.Key == Key.A) { ToggleAi(); e.Handled = true; }
+            }
+            return;
+        }
         var ctrlTab = e.Key == Key.Tab && (mods == ModifierKeys.Control || mods == (ModifierKeys.Control | ModifierKeys.Shift));
         var ctrlPage = (e.Key == Key.PageDown || e.Key == Key.PageUp) && mods == ModifierKeys.Control;
         if (ctrlTab || ctrlPage)
@@ -688,7 +710,7 @@ public partial class MainWindow : Window
             _vm.Chat.IsOpen = !_vm.Chat.IsOpen;
             e.Handled = true;
         }
-        else if (e.Key == Key.G && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && !(Keyboard.FocusedElement is DependencyObject gd && IsInSession(gd)))
+        else if (e.Key == Key.G && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
             OpenPasswordGenerator();
             e.Handled = true;
@@ -698,7 +720,7 @@ public partial class MainWindow : Window
             OpenSearch();
             e.Handled = true;
         }
-        else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && !(Keyboard.FocusedElement is DependencyObject d && IsInSession(d)))
+        else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
         {
             // Ctrl F: the tree filter (what Ctrl K used to do).
             Search.Focus();
@@ -759,6 +781,17 @@ public partial class MainWindow : Window
         DependencyObject d => IsInSession(d),
         _ => false,
     };
+
+    private static bool IsInTerminal(KeyEventArgs e)
+    {
+        static bool Up(DependencyObject? d)
+        {
+            for (var p = d; p is not null; p = p is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(p) : LogicalTreeHelper.GetParent(p))
+                if (p is SshSessionView) return true;
+            return false;
+        }
+        return Up(e.OriginalSource as DependencyObject) || Up(Keyboard.FocusedElement as DependencyObject);
+    }
 
     private static bool IsInSession(DependencyObject d)
     {
