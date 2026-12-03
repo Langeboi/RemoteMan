@@ -8,7 +8,7 @@ const COL = { accent: "#3FB8A4", blue: "#6FA8E8", warn: "#E0A84A", bad: "#E5534B
 const SERVER_COLORS = ["#3FB8A4", "#6FA8E8", "#B49CF0", "#E0A84A", "#E58FB4", "#9AD16E"];
 const AV_COLORS = ["#B49CF0", "#54C08A", "#6FA8E8", "#E0A84A", "#3FB8A4", "#E58FB4", "#9AD16E", "#F0A070"];
 
-let live = null, page = "overview", range = "2m", hist = null, histAt = 0, lastOk = 0, users = null, usersAt = 0;
+let live = null, lastErr = "", page = "overview", range = "2m", hist = null, histAt = 0, lastOk = 0, users = null, usersAt = 0;
 const relayPrev = {}; const relaySeries = []; const seenFeed = new Set(); let feedPrimed = false;
 
 // ------------------------------------------------------------------ helpers
@@ -157,15 +157,26 @@ document.addEventListener("click", e => { const b = e.target.closest("[data-copy
 // ------------------------------------------------------------------ polling
 async function tick() {
   try {
-    live = await api("/api/live"); lastOk = Date.now();
-    if (range !== "2m" && Date.now() - histAt > 30000) await loadHist();
-    render();
-  } catch (e) { if (!$("#app").hidden) staleBadge(); }
+    live = await api("/api/live"); lastOk = Date.now(); lastErr = "";
+  } catch (e) {
+    lastErr = e.message === "Failed to fetch" ? "Can't reach the server" : e.message;
+    if (!$("#app").hidden) staleBadge();
+    return;
+  }
+  if (range !== "2m" && Date.now() - histAt > 30000) await loadHist();
+  try { render(); } catch (e) { console.error(e); showProblem("The page couldn't draw the latest data: " + e.message); }
+}
+function showProblem(text) {
+  const b = $("#banner"); if (!b) return;
+  b.className = "banner warn";
+  b.innerHTML = `<span class="dot" style="color:${COL.warn}"></span><span class="big">Not updating</span><span class="meta">${esc(text)}</span>`;
 }
 async function loadHist() { if (range === "2m") return; try { hist = await api("/api/history?range=" + range); histAt = Date.now(); } catch { /* keep */ } }
 function staleBadge() {
   const s = (Date.now() - lastOk) / 1000, b = $("#liveBadge");
   b.classList.toggle("stale", s > 5); b.lastElementChild.textContent = s > 5 ? "Reconnecting" : "Live";
+  b.title = s > 5 && lastErr ? lastErr : "";
+  if (s > 5 && lastErr) showProblem(`${lastErr}. Retrying every second` + (lastOk ? `, last update ${Math.round(s)} s ago.` : "."));
 }
 async function start() {
   $("#login").hidden = true; $("#app").hidden = false;
@@ -207,6 +218,7 @@ function renderOverview() {
   if (standbys.length) meta += ", " + standbys.map(s => `<b>${esc(s.name)}</b> is ${s.repl ? fmtNum(s.repl.lag, 1) + " s" : "?"} behind`).join(", ");
   meta += settings.auto_failover === "on" ? ". Automatic failover is on." : ". Automatic failover is off.";
   if (bad.length) meta = esc(bad.map(b => b.title + ": " + b.detail).join(" · "));
+  if (live.problems?.length) { level = level || "warn"; meta += ` <span class="faint">Some panels couldn't load (${esc(live.problems.join(" · "))}). See docker logs.</span>`; }
   const okCount = live.health.filter(h => h.level === "ok").length;
   const relayUp = S.some(s => s.relay?.up);
   $("#banner").className = "banner " + level;
