@@ -222,6 +222,9 @@ public static class OxidizedFeed
                 var slash = link.LastIndexOf('/');
                 (group, name) = slash < 0 ? (null, link) : (link[..slash], link[(slash + 1)..]);
                 if (group?.Length == 0) group = null;
+                // The linked name keeps the device's history; the group follows the folder, so a device Oxidized had
+                // without a group (saved in its default repo) moves into its folder's group like the rest.
+                if (options.Group == OxidizedFeedGroup.TopFolder && TopFolder(e.ParentId) is { } top) group = top;
             }
             else
             {

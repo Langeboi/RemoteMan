@@ -172,4 +172,19 @@ public class OxidizedFeedTests
         var sync = new OxidizedFeedSync { Models = { ["abc"] = "routeros" } };
         Assert.Contains("\"Models\":{\"abc\":\"routeros\"}", JsonSerializer.Serialize(sync, OxidizedFeed.Json));
     }
+
+    [Fact]
+    public void Saved_name_moves_into_its_folder_group()
+    {
+        var hh = new Entry { Kind = EntryKind.Folder, Name = "Hosting Hobbits" };
+        var sub = new Entry { Kind = EntryKind.Folder, Name = "Core", ParentId = hh.Id };
+        var a = Ssh("Core router", "10.0.0.1", sub.Id);
+        var b = Ssh("Loose box", "10.0.0.2");
+        var links = new Dictionary<string, string> { [OxidizedFeed.IdKey(a.Id)] = "rtr1", [OxidizedFeed.IdKey(b.Id)] = "old/box1" };
+        var plan = OxidizedFeed.Plan([hh, sub, a, b], new OxidizedFeedOptions(OxidizedFeedGroup.TopFolder), links, null);
+        Assert.Equal("Hosting Hobbits/rtr1", plan.Single(i => i.Entry == a).FullName);
+        Assert.Equal("old/box1", plan.Single(i => i.Entry == b).FullName); // no folder: keeps its group
+        var flat = OxidizedFeed.Plan([hh, sub, a], new OxidizedFeedOptions(), links, null);
+        Assert.Equal("rtr1", Assert.Single(flat).FullName);
+    }
 }

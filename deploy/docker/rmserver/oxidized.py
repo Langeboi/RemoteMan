@@ -209,6 +209,9 @@ def build_nodes(rows, config, sync, open_login=None):
         if link:
             group, _, name = link.rpartition("/")
             group = group or None
+            # The linked name keeps the device's history; the group follows the folder like the rest.
+            if group_mode in ("topfolder", "folder"):
+                group = top_folder(str(r[1]).lower() if r[1] else None) or group
         else:
             name = (r[3] or "").strip() or host
             group = top_folder(str(r[1]).lower() if r[1] else None) if group_mode in ("topfolder", "folder") else None
