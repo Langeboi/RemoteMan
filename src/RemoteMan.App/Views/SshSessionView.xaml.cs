@@ -170,7 +170,7 @@ public partial class SshSessionView : UserControl
         _ssh = new SshSession { KnownHostAs = _vm.KnownHostAs };
         _chan = _ssh;
         var ssh0 = _ssh;
-        _ssh.Output += s => { lock (_pending) _pending.Append(s); _vm.Tail.Append(s); OnOutput(s); };
+        _ssh.Output += s => { Queue(s); _vm.Tail.Append(s); OnOutput(s); };
         _ssh.Info += s => Dispatcher.BeginInvoke(() => Post(new { t = "info", d = s }));
         _ssh.Closed += ex => Dispatcher.BeginInvoke(() =>
         {
@@ -207,7 +207,7 @@ public partial class SshSessionView : UserControl
                 _chan?.Send(text.Contains('\r') ? "\x1b[200~" + text + "\x1b[201~" : text);
                 Post(new { t = "focus" });
             };
-            _flush.Start();
+            StartFlushing();
         }
         catch (Exception ex)
         {
@@ -249,7 +249,7 @@ public partial class SshSessionView : UserControl
             var chan = _chan;
             vm.Sender = text => chan.Send(text);
             vm.SendToTerminal = text => { _chan?.Send(text.TrimEnd('\r', '\n').Replace("\r\n", "\r").Replace('\n', '\r')); Post(new { t = "focus" }); };
-            _flush.Start();
+            StartFlushing();
             _reconnects = 0;
             StartLogAndScript("\r");
         }
@@ -265,7 +265,7 @@ public partial class SshSessionView : UserControl
 
     private void Hook(RemoteMan.Protocols.Terminal.ITerminalChannel c, string label)
     {
-        c.Output += s => { lock (_pending) _pending.Append(s); _vm?.Tail.Append(s); OnOutput(s); };
+        c.Output += s => { Queue(s); _vm?.Tail.Append(s); OnOutput(s); };
         c.Info += s => Dispatcher.BeginInvoke(() => Post(new { t = "info", d = s }));
         c.Closed += ex => Dispatcher.BeginInvoke(() =>
         {
@@ -279,12 +279,29 @@ public partial class SshSessionView : UserControl
         });
     }
 
+    /// <summary>Output waits here and goes to xterm in one message per frame. The frame timer only runs while
+    /// output is waiting: an idle terminal costs nothing, instead of 125 wake-ups a second per tab.</summary>
+    private bool _flushing;
+
+    private void Queue(string s)
+    {
+        bool first;
+        lock (_pending) { first = _pending.Length == 0; _pending.Append(s); }
+        if (first) Dispatcher.BeginInvoke(() => { if (_flushing && !_closing) _flush.Start(); });
+    }
+
+    private void StartFlushing()
+    {
+        _flushing = true;
+        _flush.Start();
+    }
+
     private void Flush()
     {
         string chunk;
         lock (_pending)
         {
-            if (_pending.Length == 0) return;
+            if (_pending.Length == 0) { _flush.Stop(); return; }
             chunk = _pending.ToString();
             _pending.Clear();
         }
@@ -871,6 +888,7 @@ public partial class SshSessionView : UserControl
         if (_vm is not null) _vm.SendToTerminal = null;
         UnhookBroadcast();
         _transferCts?.Cancel();
+        _flushing = false;
         _flush.Stop();
         _sftp?.Dispose();
         _sftp = null;
