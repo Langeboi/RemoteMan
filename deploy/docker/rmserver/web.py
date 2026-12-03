@@ -49,6 +49,7 @@ class Admin:
         self.rings = collections.defaultdict(lambda: collections.deque(maxlen=120))
         self.cache = {"events": [], "logins": [], "at": 0}
         self.hist_cache = {}
+        self.live_logged = {}
         cluster.on_poll = self.on_poll
         local = {
             ("GET", "/internal/state"): lambda b, q: dict(self.cl.sampler.snapshot, time=time.time()),
@@ -202,9 +203,9 @@ class Admin:
         servers = []
         snaps = {cl.name: me_snap}
         for p in cl.peers.values():
-            if p.get("ok"):
+            if p.get("ok") and p.get("snap"):
                 snaps[p["name"]] = p["snap"]
-        primary = next((s for s in snaps.values() if s.get("role") == "primary"), None)
+        primary = next((s for s in snaps.values() if s and s.get("role") == "primary"), None)
         repl = {r["name"]: r for r in (primary or {}).get("repl", [])}
         for s in cl.servers:
             if s["state"] == "removed":
@@ -226,11 +227,51 @@ class Admin:
             if s["name"] in repl:
                 row["repl"] = repl[s["name"]]
             servers.append(row)
+        problems = []
+
+        def safe(what, fn, default):
+            # One broken panel (a bad row, a missing table, a full disk) must not take the whole page down.
+            try:
+                return fn()
+            except Exception as e:  # noqa: BLE001
+                msg = f"{what}: {e}"
+                # Polled every second: log each distinct problem once a minute, not 60 times.
+                if time.time() - self.live_logged.get(msg, 0) > 60:
+                    self.live_logged[msg] = time.time()
+                    log.exception("admin live: %s", what)
+                problems.append(msg)
+                return default
         # Who is connected (on the primary), with what RemoteMan says they're doing.
+        people = safe("connected people", lambda: self._people(primary), [])
+        # Activity feed.
+        feed = safe("activity feed", lambda: self._feed(), [])
+        hours, today = safe("sign-ins", lambda: self._signins(), ([{"ok": 0, "failed": 0} for _ in range(24)], []))
+        now = time.time()
+        return {
+            "me": {"login": session["user"], "server": cl.name},
+            "now": now,
+            "primary": primary.get("name") if primary else None,
+            "settings": dict(cl.settings),
+            "servers": servers,
+            "series": {n: list(r) for n, r in self.rings.items()},
+            "people": people,
+            "feed": feed[:30],
+            "signins": {"hours": hours, "today_ok": sum(1 for l in today if l["result"] == "ok"),
+                        "today_failed": sum(1 for l in today if l["result"] != "ok"),
+                        "day_ok": sum(h["ok"] for h in hours), "day_failed": sum(h["failed"] for h in hours)},
+            "tables": (primary or me_snap or {}).get("tables", []),
+            "size_hist": (primary or me_snap or {}).get("size_hist", []),
+            "dbsize": (primary or me_snap or {}).get("dbsize"),
+            "shares": safe("shared sessions", self.shares, []),
+            "health": safe("health checks", lambda: self.health(servers, primary), []),
+            "problems": problems,
+        }
+
+    def _people(self, primary):
         pres = self.presence()
         acc = self.access_map()
         people = {}
-        for c in (primary or {}).get("clients", []):
+        for c in (primary or {}).get("clients") or []:
             u = people.setdefault(c["user"], {"user": c["user"], "addrs": [], "since": c["since"], "conns": 0,
                                               "access": acc.get(c["user"], "")})
             u["addrs"].append(c["addr"] or "local")
@@ -241,7 +282,9 @@ class Admin:
             order = sorted(acts, key=lambda r: (-r["state"], -r["last_seen"]))
             u["activity"] = [activity(r) for r in order[:2]]
             u["machines"] = sorted({r["machine"] for r in acts})
-        # Activity feed.
+        return sorted(people.values(), key=lambda u: u["since"])
+
+    def _feed(self):
         feed = []
         for e in self.cache["events"]:
             feed.append({"ts": e["ts"], "kind": e["kind"], "who": "", "text": e["text"], "server_event": True})
@@ -251,10 +294,12 @@ class Admin:
                              "detail": lg["host"]})
             else:
                 feed.append({"ts": lg["ts"], "kind": "failed", "who": lg["user"] or "unknown",
-                             "text": f"couldn't sign in on {lg['server']}: {lg['reason'].lower()}", "detail": lg["host"]})
+                             "text": f"couldn't sign in on {lg['server']}: {(lg.get('reason') or 'no reason given').lower()}", "detail": lg["host"]})
         feed += self.entries_feed()
-        feed.sort(key=lambda f: -f["ts"])
-        # Sign-ins per hour, last 24 h.
+        feed.sort(key=lambda f: -(f.get("ts") or 0))
+        return feed
+
+    def _signins(self):
         now = time.time()
         hours = [{"ok": 0, "failed": 0} for _ in range(24)]
         for lg in self.cache["logins"]:
@@ -262,25 +307,7 @@ class Admin:
             if 0 <= age < 86400:
                 hours[23 - int(age // 3600)]["ok" if lg["result"] == "ok" else "failed"] += 1
         midnight = time.mktime(time.localtime()[:3] + (0, 0, 0, 0, 0, -1))
-        today = [lg for lg in self.cache["logins"] if lg["ts"] >= midnight]
-        return {
-            "me": {"login": session["user"], "server": cl.name},
-            "now": now,
-            "primary": primary["name"] if primary else None,
-            "settings": dict(cl.settings),
-            "servers": servers,
-            "series": {n: list(r) for n, r in self.rings.items()},
-            "people": sorted(people.values(), key=lambda u: u["since"]),
-            "feed": feed[:30],
-            "signins": {"hours": hours, "today_ok": sum(1 for l in today if l["result"] == "ok"),
-                        "today_failed": sum(1 for l in today if l["result"] != "ok"),
-                        "day_ok": sum(h["ok"] for h in hours), "day_failed": sum(h["failed"] for h in hours)},
-            "tables": (primary or me_snap).get("tables", []),
-            "size_hist": (primary or me_snap).get("size_hist", []),
-            "dbsize": (primary or me_snap).get("dbsize"),
-            "shares": self.shares(),
-            "health": self.health(servers, primary),
-        }
+        return hours, [lg for lg in self.cache["logins"] if lg["ts"] >= midnight]
 
     def health(self, servers, primary):
         out = []
