@@ -291,7 +291,7 @@
                         <Path DockPanel.Dock="Left" Data="{StaticResource Glyph.Search}" Stroke="{StaticResource Faint}" StrokeThickness="1.4" VerticalAlignment="Center" Margin="0,0,6,0" />
                         <Border DockPanel.Dock="Right" BorderBrush="{StaticResource InputBorder}" BorderThickness="1" CornerRadius="{StaticResource Radius}" Padding="4,0" VerticalAlignment="Center"
                                 Background="Transparent" Cursor="Hand" MouseLeftButtonDown="OnSearchEverything"
-                                ToolTip="Search everything: names, hosts, tags, custom fields, descriptions (Ctrl K)">
+                                ToolTip="Search everything: names, hosts, tags, custom fields, descriptions (Ctrl K, or Ctrl Shift K from inside a terminal)">
                             <TextBlock Text="Ctrl K" FontFamily="{StaticResource MonoFont}" FontSize="10" Foreground="{StaticResource Faint}" />
                         </Border>
                         <Grid>
