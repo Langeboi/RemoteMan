@@ -152,6 +152,23 @@ public class StoreTests : IDisposable
     }
 
     [Fact]
+    public async Task MyPresenceIsTracksTheMainRow()
+    {
+        await using var a = new EntryStore(new SqliteDataSource(_db), "alice", "pc1");
+        await a.OpenAsync();
+        var e = await a.SaveAsync(Ssh("one"));
+        var f = await a.SaveAsync(Ssh("two"));
+
+        Assert.False(a.MyPresenceIs(e.Id, PresenceState.Connected));
+        await a.SetMyPresenceAsync(e.Id, PresenceState.Connected);
+        Assert.True(a.MyPresenceIs(e.Id, PresenceState.Connected));
+        Assert.False(a.MyPresenceIs(e.Id, PresenceState.Viewing));
+        Assert.False(a.MyPresenceIs(f.Id, PresenceState.Connected));
+        await a.SetMyPresenceAsync(null);
+        Assert.False(a.MyPresenceIs(e.Id, PresenceState.Connected));
+    }
+
+    [Fact]
     public async Task PresenceIsVisibleToOthers()
     {
         await using var a = new EntryStore(new SqliteDataSource(_db), "alice", "pc1");

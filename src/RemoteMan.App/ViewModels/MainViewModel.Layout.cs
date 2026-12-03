@@ -83,9 +83,30 @@ public sealed partial class MainViewModel
             SetPaneActive(newValue.Pane, newValue);
             FocusedPane = newValue.Pane;
             if (_store is not null && newValue.Entry.Revision > 0 && newValue is not ConfigBackupsSessionViewModel)
-                _ = _store.SetMyPresenceAsync(newValue.Entry.Id, PresenceState.Connected);
+                AnnounceActiveSoon();
         }
         UpdateShown();
+    }
+
+    // In split view every click into the other pane switches the active tab. Telling the database each time cost
+    // a round of presence writes, a presence read and a rebuild of every tree row's badges, on each click.
+    // Now the switch is announced once it settles, and only when the entry in front actually changed.
+    private System.Windows.Threading.DispatcherTimer? _presenceDebounce;
+
+    private void AnnounceActiveSoon()
+    {
+        _presenceDebounce ??= new System.Windows.Threading.DispatcherTimer(TimeSpan.FromMilliseconds(700),
+            System.Windows.Threading.DispatcherPriority.Background, (_, _) => AnnounceActive(), System.Windows.Application.Current.Dispatcher);
+        _presenceDebounce.Stop();
+        _presenceDebounce.Start();
+    }
+
+    private void AnnounceActive()
+    {
+        _presenceDebounce?.Stop();
+        if (_store is null || ActiveSession is not { } s || s.Entry.Revision <= 0 || s is ConfigBackupsSessionViewModel) return;
+        if (_store.MyPresenceIs(s.Entry.Id, PresenceState.Connected)) return;
+        _ = _store.SetMyPresenceAsync(s.Entry.Id, PresenceState.Connected);
     }
 
     partial void OnLeftActiveChanged(SessionViewModel? value) => PaneActiveChanged(0, value);

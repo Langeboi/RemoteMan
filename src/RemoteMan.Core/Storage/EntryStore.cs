@@ -354,6 +354,9 @@ public sealed class EntryStore : IAsyncDisposable
     }
 
     /// <summary>Tell others what this user is doing. Null means nothing in particular: you still show as online.</summary>
+    /// <summary>True when this user's main presence row already says <paramref name="state"/> on <paramref name="entryId"/>.</summary>
+    public bool MyPresenceIs(Guid entryId, PresenceState state) => _myPresence is { } p && p.EntryId == entryId && p.State == state;
+
     public Task SetMyPresenceAsync(Guid? entryId, PresenceState state = PresenceState.Viewing)
     {
         _myPresence = entryId is null ? null : new Presence(User, Machine, entryId.Value, state, DateTimeOffset.UtcNow);
