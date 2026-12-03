@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -10,25 +11,32 @@ namespace RemoteMan.Protocols.Rdp;
 /// (or a double-click) inside the session we send Ctrl+C to the remote; RDP clipboard
 /// redirection then brings the text to the local clipboard. A low-level mouse hook is used
 /// because the ActiveX window swallows mouse messages before WinForms sees them.
+/// A drag that moved something instead (a window by its title bar, a scrollbar, a window edge) gets no Ctrl+C:
+/// in a command prompt with nothing selected Ctrl+C is "cancel" and prints a fresh prompt line, or stops what runs.
 /// </summary>
 public sealed class CopyOnSelect : IDisposable
 {
     private const int WH_MOUSE_LL = 14, WM_LBUTTONDOWN = 0x0201, WM_LBUTTONUP = 0x0202;
     private const int DragThreshold = 5;
+    /// <summary>Side of the square of screen pixels compared under the pointer at press and release.</summary>
+    private const int Patch = 16;
 
     private readonly Control _target;
     private readonly HookProc _proc;
     private IntPtr _hook;
-    private Point _down;
+    private Point _down, _up;
+    private byte[]? _atPress;
+    private bool _wasDrag;
     private bool _pressedInside;
     private long _lastUpTicks;
-    private readonly System.Windows.Forms.Timer _send = new() { Interval = 60 };
+    // Long enough for the remote to finish its selection, or to redraw a window that was dropped somewhere else.
+    private readonly System.Windows.Forms.Timer _send = new() { Interval = 150 };
 
     public CopyOnSelect(Control target)
     {
         _target = target;
         _proc = HookCallback;
-        _send.Tick += (_, _) => { _send.Stop(); SendCtrlC(); };
+        _send.Tick += (_, _) => { _send.Stop(); CopyIfSelected(); };
         Install();
     }
 
@@ -59,7 +67,13 @@ public sealed class CopyOnSelect : IDisposable
             var info = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
             var pt = new Point(info.x, info.y);
             var inside = _target.RectangleToScreen(_target.ClientRectangle).Contains(pt) && IsOurWindowForeground();
-            if (wParam == WM_LBUTTONDOWN) { _down = pt; _pressedInside = inside; }
+            if (wParam == WM_LBUTTONDOWN)
+            {
+                _down = pt;
+                _pressedInside = inside;
+                // What was under the pointer before the press reaches the remote.
+                _atPress = inside ? Grab(pt) : null;
+            }
             else if (wParam == WM_LBUTTONUP && _pressedInside && inside)
             {
                 var dragged = Math.Abs(pt.X - _down.X) > DragThreshold || Math.Abs(pt.Y - _down.Y) > DragThreshold;
@@ -67,7 +81,7 @@ public sealed class CopyOnSelect : IDisposable
                 var doubleClick = now - _lastUpTicks < SystemInformation.DoubleClickTime;
                 _lastUpTicks = now;
                 // Let the remote finish its selection first, then copy.
-                if (dragged || doubleClick) { _send.Stop(); _send.Start(); }
+                if (dragged || doubleClick) { _up = pt; _wasDrag = dragged; _send.Stop(); _send.Start(); }
                 _pressedInside = false;
             }
         }
@@ -78,6 +92,37 @@ public sealed class CopyOnSelect : IDisposable
     {
         var fg = GetForegroundWindow();
         return fg == _target.TopLevelControl?.Handle || GetAncestor(_target.Handle, 2 /* GA_ROOT */) == fg;
+    }
+
+    private void CopyIfSelected()
+    {
+        // Dragging a window by its title bar is a drag too. Then the grabbed spot is under the pointer again at
+        // release, and there is nothing selected to copy.
+        if (_wasDrag && _atPress is { } before && Grab(_up) is { } after
+            && RemoteMan.Core.Rdp.DragGuess.GrabbedSpotFollowed(before, after)) return;
+        SendCtrlC();
+    }
+
+    /// <summary>The screen pixels (BGRA) in a small square centered on <paramref name="center"/>, or null when the
+    /// screen can't be read (a secure desktop, a locked workstation).</summary>
+    private static byte[]? Grab(Point center)
+    {
+        try
+        {
+            using var bmp = new Bitmap(Patch, Patch, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(bmp))
+                g.CopyFromScreen(center.X - Patch / 2, center.Y - Patch / 2, 0, 0, new Size(Patch, Patch));
+            var data = bmp.LockBits(new Rectangle(0, 0, Patch, Patch), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                var bytes = new byte[Patch * Patch * 4];
+                for (var y = 0; y < Patch; y++)
+                    Marshal.Copy(data.Scan0 + y * data.Stride, bytes, y * Patch * 4, Patch * 4);
+                return bytes;
+            }
+            finally { bmp.UnlockBits(data); }
+        }
+        catch (Exception) { return null; }
     }
 
     private static void SendCtrlC()
