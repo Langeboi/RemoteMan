@@ -74,6 +74,7 @@ class Cluster:
         self.stepping_down = False
         self.primary_gone_since = None
         self.receiver_bad_since = None
+        self.last_rejoin = 0
         self.warned = set()
         self.cert_file = self.key_file = None
         self.backups = Backups(self)
@@ -342,7 +343,8 @@ class Cluster:
     def _poll_one(self, s):
         t0 = time.time()
         rec = {"name": s["name"], "server": s, "ok": False}
-        rec["lat"] = C.tcp_latency(s["address"], s["pg_port"])
+        # Measured against the admin port: a probe on PostgreSQL's port put a "connection received" line in its log every second.
+        rec["lat"] = C.tcp_latency(s["address"], s["admin_port"])
         try:
             snap = self.call(s, "GET", "/internal/state", timeout=1.5)
             t1 = time.time()
@@ -437,12 +439,24 @@ class Cluster:
                 if key not in self.warned:
                     self.warned.add(key)
                     store.add_event("warning", f"Both {self.name} and {ps['name']} are primary. Make one of them a standby (Servers > Rejoin).")
-        # Slots, so every other server can stream (and catch up after being away).
-        want = {C.slot_name(s["name"]) for s in self.servers if s["name"] != self.name and s["state"] != "removed"}
-        have = {r[0] for r in C.q("SELECT slot_name FROM pg_replication_slots WHERE slot_type = 'physical'")}
+        # Slots, so every other server can stream (and catch up after being away). A slot keeps WAL on disk until its
+        # server has it, so only servers that joined, or are joining with a key that still works, get one: a join key
+        # that was never used must not hold WAL forever.
+        now = time.time()
+        want = {C.slot_name(s["name"]) for s in self.servers if s["name"] != self.name and
+                (s["state"] == "joined" or (s["state"] == "pending" and (s["key_expires"] or 0) > now))}
+        slots = {r[0]: (r[1], r[2]) for r in C.q("SELECT slot_name, active, wal_status FROM pg_replication_slots WHERE slot_type = 'physical'")}
+        for sl, (active, status) in slots.items():
+            # Away longer than max_slot_wal_keep_size allows: the slot no longer holds anything and can't be used again.
+            # A fresh one is made below; that server copies the database again when it's back.
+            if sl in want and status == "lost" and not active:
+                C.q("SELECT pg_drop_replication_slot(%s)", (sl,))
+                store.add_event("server", f"{sl[3:]} was away too long for the kept WAL; it copies the database again when it's back")
+        have = {sl for sl, (_, status) in slots.items() if not (sl in want and status == "lost")}
         for sl in want - have:
-            C.q("SELECT pg_create_physical_replication_slot(%s, true)", (sl,))
-        for sl in have - want:
+            C.q("SELECT pg_create_physical_replication_slot(%s, true) WHERE NOT EXISTS "
+                "(SELECT FROM pg_replication_slots WHERE slot_name = %s)", (sl, sl))
+        for sl in set(slots) - want:
             if sl.startswith("rm_"):
                 C.q("SELECT pg_drop_replication_slot(%s) WHERE NOT EXISTS (SELECT FROM pg_replication_slots WHERE slot_name = %s AND active)", (sl, sl))
         # Servers that finished joining.
@@ -514,9 +528,15 @@ class Cluster:
             else:
                 self.receiver_bad_since = self.receiver_bad_since or time.time()
                 if time.time() - self.receiver_bad_since > 30:
-                    store.add_event("server", f"{self.name} couldn't stream from {primary['name']}; rewinding and rejoining")
+                    # A rewind that didn't get streaming going again usually means the WAL this server needs is gone
+                    # from the primary (away too long): then copy the whole database, if the primary's port answers.
+                    full = (time.time() - self.last_rejoin < 600
+                            and C.tcp_latency(primary["address"], primary["pg_port"], timeout=2) is not None)
+                    store.add_event("server", f"{self.name} couldn't stream from {primary['name']}; "
+                                              + ("copying the whole database again" if full else "rewinding and rejoining"))
                     self.receiver_bad_since = None
-                    self.rejoin(primary)
+                    self.last_rejoin = time.time()
+                    self.rejoin(primary, full=full)
             return
         # No primary anywhere.
         self.receiver_bad_since = None
@@ -650,8 +670,8 @@ class Cluster:
         finally:
             self.stepping_down = False
 
-    def rejoin(self, primary=None):
-        """Become a standby of the current primary (rewinding if needed)."""
+    def rejoin(self, primary=None, full=False):
+        """Become a standby of the current primary (rewinding if needed, or a full copy with full=True)."""
         with self.op_lock:
             primary = primary or self.primary_peer() or self.find_primary()
             if not primary or primary.get("name") == self.name:
@@ -660,7 +680,11 @@ class Cluster:
             self.pg.stop("fast")
             try:
                 self.pg.write_settings()
-                how = self.pg.rewind(primary["address"], primary["pg_port"], self.name, pw)
+                if full:
+                    self.pg.basebackup(primary["address"], primary["pg_port"], self.name, pw)
+                    how = "copied"
+                else:
+                    how = self.pg.rewind(primary["address"], primary["pg_port"], self.name, pw)
             finally:
                 up = (primary["address"], primary["pg_port"])
                 self.pg.write_settings(upstream=up, name=self.name, repl_password=pw)
@@ -773,11 +797,15 @@ def compose_text(name, key):
       JOIN: {key}   # works for 30 minutes, only for this server
     volumes:
       - remoteman-data:/var/lib/remoteman
+    logging:
+      options: {{max-size: "10m", max-file: "3"}}
   relay:
     image: {IMAGE}
     command: relay
     network_mode: host
     restart: unless-stopped
+    logging:
+      options: {{max-size: "10m", max-file: "3"}}
 
 volumes:
   remoteman-data:

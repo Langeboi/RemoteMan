@@ -15,7 +15,7 @@ from .common import log
 def serve():
     C.setup_logging()
     from . import cluster as cl_mod
-    from . import logins, metrics, store, web
+    from . import housekeeping, logins, metrics, web
 
     cluster = cl_mod.Cluster()
     stopping = threading.Event()
@@ -47,12 +47,12 @@ def serve():
     web.serve(cluster)
     last_prune = 0
     while not stopping.is_set():
-        if time.time() - last_prune > 3600:
+        if time.time() - last_prune > 3600 and cluster.phase == "running":
             last_prune = time.time()
             try:
-                store.prune()
-            except Exception:  # noqa: BLE001
-                pass
+                housekeeping.run(cluster.role() == "primary")
+            except Exception as e:  # noqa: BLE001
+                log.warning("Hourly clean-up failed: %s", e)
         time.sleep(5)
 
 
@@ -92,6 +92,8 @@ USAGE = """remoteman-db: manage this RemoteMan server (run with: docker exec rem
   backup                     back up the database now (on the primary)
   password <login> [pw]      new password for a login (on the primary); prints the connection string
   logs                       the last lines of this server's PostgreSQL log
+  disk                       what takes the space in this server's volume, and the biggest tables
+  cleanup                    remove old logs and rows and unused WAL now (also runs every hour by itself)
   oxidized [new-token]       Oxidized config for reading its device list from RemoteMan (new-token: replace the token)
 """
 
@@ -180,6 +182,14 @@ def cli(args):
         print("Put this in Oxidized's config in place of its source: section, then restart Oxidized:\n")
         print(oxidized.config_snippet(C.detect_address(), tok))
         print(f"Devices now: {len(oxidized.nodes())}")
+    elif cmd == "disk":
+        from . import housekeeping
+        print(housekeeping.report())
+    elif cmd == "cleanup":
+        from . import housekeeping
+        primary = not C.q1("SELECT pg_is_in_recovery()")
+        for line in housekeeping.cleanup_now(primary):
+            print(line)
     elif cmd == "logs":
         for e in reversed(call("GET", "/internal/logs?lines=60")):
             print(e.get("ts"), e.get("level"), e.get("message"))

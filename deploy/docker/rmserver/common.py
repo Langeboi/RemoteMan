@@ -12,6 +12,7 @@ import threading
 import time
 
 import psycopg2
+import psycopg2.extensions
 import psycopg2.extras
 
 BASE = os.environ.get("REMOTEMAN_HOME", "/var/lib/remoteman")
@@ -158,22 +159,88 @@ def local_conn(db="postgres", autocommit=True):
     return c
 
 
+# The admin page, the sampler and the watcher ask PostgreSQL something several times a second. A new connection for
+# each question wrote three lines to PostgreSQL's log (connection received / authorized / disconnection) every time,
+# around a gigabyte a day, so idle connections are kept and reused instead.
+_pool = {}
+_pool_lock = threading.Lock()
+POOL_IDLE = 4          # idle connections kept per database
+POOL_MAX_AGE = 600     # seconds a connection is reused before it's replaced
+
+
+def _take(db):
+    with _pool_lock:
+        idle = _pool.get(db) or []
+        while idle:
+            c, born = idle.pop()
+            if not c.closed and time.time() - born < POOL_MAX_AGE:
+                return c, born, True
+            _close(c)
+    return local_conn(db), time.time(), False
+
+
+def _give(db, c, born):
+    if c.closed or c.status != psycopg2.extensions.STATUS_READY:
+        _close(c)
+        return
+    with _pool_lock:
+        idle = _pool.setdefault(db, [])
+        if len(idle) < POOL_IDLE:
+            idle.append((c, born))
+            return
+    _close(c)
+
+
+def _close(c):
+    try:
+        c.close()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def drop_pool():
+    """Closes every idle connection (before PostgreSQL stops, rewinds or restarts)."""
+    with _pool_lock:
+        old = [c for idle in _pool.values() for c, _ in idle]
+        _pool.clear()
+    for c in old:
+        _close(c)
+
+
 @contextlib.contextmanager
 def local(db="postgres"):
-    c = local_conn(db)
+    c, born, _ = _take(db)
+    ok = False
     try:
         yield c
+        ok = True
     finally:
-        c.close()
+        if ok:
+            _give(db, c, born)
+        else:
+            _close(c)
 
 
 def q(sql, args=None, db="postgres", one=False, dicts=False):
-    with local(db) as c:
-        with c.cursor(cursor_factory=psycopg2.extras.RealDictCursor if dicts else None) as cur:
-            cur.execute(sql, args)
-            if cur.description is None:
-                return None
-            rows = cur.fetchall()
+    for attempt in (0, 1):
+        c, born, reused = _take(db)
+        try:
+            with c.cursor(cursor_factory=psycopg2.extras.RealDictCursor if dicts else None) as cur:
+                cur.execute(sql, args)
+                rows = None if cur.description is None else cur.fetchall()
+        except (psycopg2.OperationalError, psycopg2.InterfaceError):
+            dead = bool(c.closed)
+            _close(c)
+            if dead and reused and attempt == 0:
+                continue        # a kept connection that PostgreSQL closed (restart, failover): once more on a new one
+            raise
+        except Exception:
+            _give(db, c, born)
+            raise
+        _give(db, c, born)
+        break
+    if rows is None:
+        return None
     if one:
         return rows[0] if rows else None
     return rows

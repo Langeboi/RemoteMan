@@ -84,7 +84,14 @@ Oxidized picks up new entries when it reloads its list; RemoteMan asks it to rel
 | Login history | Every sign-in and failed attempt on every server, kept 90 days, CSV export |
 
 Inside the container (`docker exec remoteman remoteman-db …`): `status`, `conn`, `join-key`, `promote [--force]`,
-`rejoin`, `backup`, `password <login>`, `logs`.
+`rejoin`, `backup`, `password <login>`, `logs`, `disk`, `cleanup`.
+
+**Disk space**: the server keeps itself small for small disks. Every hour it deletes PostgreSQL logs older than
+`LOG_KEEP_DAYS` (3) and keeps the log folder under `LOG_KEEP_MB` (200), removes presence rows of apps that went
+away more than a week ago and session invites that expired a day ago, and drops replication slots of join keys
+that were never used. WAL is capped too: at most 1 GB is kept for a standby that's offline; one that's away longer
+copies the database again when it's back. `docker exec remoteman remoteman-db disk` shows what takes the space
+(WAL, logs, backups, database, the slots and the biggest tables); `remoteman-db cleanup` does the clean-up now.
 
 **Upgrade**: `docker compose pull && docker compose up -d`, one server at a time, standbys first.
 The data stays in the `remoteman-data` volume.
@@ -106,6 +113,7 @@ The data stays in the `remoteman-data` volume.
 | `TLS_CERT` / `TLS_KEY` | self-signed | Your own certificate for the admin page (mount the files) |
 | `BACKUP_AT` / `BACKUP_KEEP` | `03:00` / 7 | `BACKUP_AT=off` turns the nightly backup off |
 | `LOGIN_HISTORY_DAYS` | 90 | |
+| `LOG_KEEP_DAYS` / `LOG_KEEP_MB` | 3 / 200 | How long, and how much, PostgreSQL's own log is kept |
 | `TZ` | UTC | Time zone for the backup time |
 
 Your own PostgreSQL settings go in `/var/lib/remoteman/postgresql.custom.conf` in the volume.

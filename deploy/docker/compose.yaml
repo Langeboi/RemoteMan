@@ -16,12 +16,16 @@ services:
       # BACKUP_AT: "03:00"              # nightly backup on the primary ("off" to turn off), BACKUP_KEEP: 7
     volumes:
       - remoteman-data:/var/lib/remoteman
+    logging:                      # keep Docker's own log of this container small
+      options: {max-size: "10m", max-file: "3"}
 
   relay:                          # shared sessions for teammates on other networks (optional)
     image: ghcr.io/langeboi/remoteman-server:test
     command: relay
     network_mode: host            # port 47120
     restart: unless-stopped
+    logging:
+      options: {max-size: "10m", max-file: "3"}
 
 volumes:
   remoteman-data:

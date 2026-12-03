@@ -47,8 +47,12 @@ class Postgres:
             "wal_level = replica",
             "max_wal_senders = 16",
             "max_replication_slots = 16",
-            "wal_keep_size = '512MB'",
-            "max_slot_wal_keep_size = '4GB'",
+            # WAL kept for standbys that fall behind. Sized for small disks: a standby that's away longer than
+            # max_slot_wal_keep_size of changes copies the database again instead of filling the disk.
+            "wal_keep_size = '128MB'",
+            "max_slot_wal_keep_size = '1GB'",
+            "max_wal_size = '256MB'",
+            "min_wal_size = '64MB'",
             "hot_standby = on",
             "hot_standby_feedback = on",
             "wal_log_hints = on",
@@ -56,10 +60,12 @@ class Postgres:
             "logging_collector = on",
             "log_destination = 'jsonlog'",
             f"log_directory = '{C.LOG_DIR}'",
-            "log_filename = 'postgresql-%a.log'",
-            "log_truncate_on_rotation = on",
+            # A new file each day or every 32 MB; the server deletes files older than LOG_KEEP_DAYS (and keeps the
+            # folder under LOG_KEEP_MB).
+            "log_filename = 'postgresql-%Y%m%d-%H%M%S.log'",
+            "log_truncate_on_rotation = off",
             "log_rotation_age = '1d'",
-            "log_rotation_size = 0",
+            "log_rotation_size = '32MB'",
             "log_connections = on",
             "log_disconnections = on",
             "log_min_messages = warning",
@@ -124,8 +130,12 @@ class Postgres:
     def ready(self):
         if not self.running():
             return False
-        r = subprocess.run([tool("pg_isready"), "-q", "-h", C.SOCKET_DIR, "-p", str(C.PG_PORT)])
-        return r.returncode == 0
+        # Asked several times a second: a kept connection answers without a new login (pg_isready logged one each time).
+        try:
+            C.q1("SELECT 1")
+            return True
+        except Exception:  # noqa: BLE001
+            return False
 
     def controldata(self):
         r = subprocess.run([tool("pg_controldata"), C.PGDATA], capture_output=True, text=True)
@@ -173,6 +183,7 @@ class Postgres:
             if not self.running():
                 return
             log.info("Stopping PostgreSQL (%s)", mode)
+            C.drop_pool()
             self.proc.send_signal({"smart": signal.SIGTERM, "fast": signal.SIGINT, "immediate": signal.SIGQUIT}[mode])
             try:
                 self.proc.wait(wait)
