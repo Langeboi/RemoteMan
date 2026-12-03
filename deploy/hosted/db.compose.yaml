@@ -23,6 +23,8 @@ services:
       - hosted-db:/var/lib/postgresql/data
       - ./init:/docker-entrypoint-initdb.d:ro                 # TLS, pg_hba and auth_delay, on the first start only
     shm_size: 256mb
+    logging:
+      options: {max-size: "10m", max-file: "3"}
 
 volumes:
   hosted-db:
