@@ -32,7 +32,7 @@ public sealed class CopyOnSelect : IDisposable
 
     private Point _down, _up;
     private byte[]? _atPress;
-    private bool _wasDrag, _moved, _atPressHasDetail;
+    private bool _wasDrag, _moved, _atPressHasDetail, _sampling;
     private int _checksLeft, _samples;
     private double _closest;
     private long _lastSampleTicks;
@@ -70,13 +70,15 @@ public sealed class CopyOnSelect : IDisposable
 
     private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode >= 0 && _target.IsHandleCreated && _target.Visible)
+        // Every mouse move on the machine passes through here (twice in split view): moves without a press in this
+        // session go straight on.
+        if (nCode >= 0 && (wParam != WM_MOUSEMOVE || _pressedInside) && _target.IsHandleCreated && _target.Visible)
         {
             var info = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
             var pt = new Point(info.x, info.y);
-            var inside = _target.RectangleToScreen(_target.ClientRectangle).Contains(pt) && IsOurWindowForeground();
             if (wParam == WM_LBUTTONDOWN)
             {
+                var inside = IsInside(pt);
                 if (_send.Enabled) Finish(); // a new press before the last drag was settled: settle it now
                 _down = pt;
                 _pressedInside = inside;
@@ -88,14 +90,17 @@ public sealed class CopyOnSelect : IDisposable
                 _closest = double.MaxValue;
                 _lastSampleTicks = Environment.TickCount64;
             }
-            else if (wParam == WM_MOUSEMOVE && _pressedInside && !_moved && _atPressHasDetail && IsDrag(pt)
+            else if (wParam == WM_MOUSEMOVE && !_moved && !_sampling && _atPressHasDetail && IsDrag(pt)
                      && Environment.TickCount64 - _lastSampleTicks >= SampleEveryMs)
             {
-                // A window dragged with its contents shows the grabbed spot under the pointer while it moves.
+                // A window dragged with its contents shows the grabbed spot under the pointer while it moves. Looked
+                // at after the hook returns, so a busy screen never holds up the pointer.
                 _lastSampleTicks = Environment.TickCount64;
-                Compare(pt);
+                _sampling = true;
+                try { _target.BeginInvoke((Action)(() => { _sampling = false; if (_pressedInside && !_moved) Compare(pt); })); }
+                catch (InvalidOperationException) { _sampling = false; }
             }
-            else if (wParam == WM_LBUTTONUP && _pressedInside && inside)
+            else if (wParam == WM_LBUTTONUP && _pressedInside && IsInside(pt))
             {
                 var dragged = IsDrag(pt);
                 var now = Environment.TickCount64;
@@ -112,6 +117,7 @@ public sealed class CopyOnSelect : IDisposable
                 }
                 _pressedInside = false;
             }
+            else if (wParam == WM_LBUTTONUP) _pressedInside = false;
         }
         return CallNextHookEx(_hook, nCode, wParam, lParam);
     }
@@ -121,6 +127,8 @@ public sealed class CopyOnSelect : IDisposable
         var fg = GetForegroundWindow();
         return fg == _target.TopLevelControl?.Handle || GetAncestor(_target.Handle, 2 /* GA_ROOT */) == fg;
     }
+
+    private bool IsInside(Point pt) => _target.RectangleToScreen(_target.ClientRectangle).Contains(pt) && IsOurWindowForeground();
 
     private bool IsDrag(Point pt) => Math.Abs(pt.X - _down.X) > DragThreshold || Math.Abs(pt.Y - _down.Y) > DragThreshold;
 
