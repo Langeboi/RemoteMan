@@ -115,6 +115,11 @@ It keeps owning the data but can't log in any more; `user passwd remoteman` turn
 `sudo bash remoteman-db.sh update` on each. It updates the `remoteman-db` command and lets the new
 logins through.
 
+**Someone typed only one server's address?** RemoteMan copes: if that server is the standby, it asks it where the
+primary is (needs a `remoteman-db.sh` from December 2026 or later, run with `update` on the primary) and adds it, and if
+the primary can't be reached from that PC it keeps working read-only on the standby instead of showing offline.
+Giving both addresses (`Host=server1:5432,server2:5432;…;Target Session Attributes=primary`) is still best.
+
 ## What happens when a server goes down
 
 - **Standby down**: nothing changes for users. When it comes back it catches up by itself.

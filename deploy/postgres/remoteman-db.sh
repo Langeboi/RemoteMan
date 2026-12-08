@@ -596,6 +596,17 @@ BEGIN
         FROM pg_stat_replication s;
 END $f$;
 
+-- Where the primary is, for any RemoteMan login. A client that was given only the standby's address asks
+-- this and adds the primary to its connection, instead of failing on the standby's read-only tables.
+-- On the primary: its own address. On a standby: the server it streams from (NULL while it isn't streaming).
+CREATE OR REPLACE FUNCTION remoteman_admin.primary_address(OUT host text, OUT port int)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+    SELECT host(inet_server_addr()), inet_server_port() WHERE NOT pg_is_in_recovery()
+    UNION ALL
+    SELECT w.sender_host, w.sender_port FROM pg_stat_wal_receiver w WHERE pg_is_in_recovery() AND w.sender_host IS NOT NULL
+    LIMIT 1
+$f$;
+
 CREATE OR REPLACE FUNCTION remoteman_admin.add(p_name text, p_password text, p_access text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
 BEGIN

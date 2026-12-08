@@ -259,10 +259,17 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     {
         DataSourceOk = store.IsOnline;
         DataSourceText = store.IsOnline
-            ? $"{GatewayService.Instance.Describe(source.DisplayName)} as {store.User}"
+            ? $"{GatewayService.Instance.Describe(source.DisplayName)} as {store.User}" + (OnStandby(source) ? " (standby copy, read-only: add the primary server to the data source to make changes)" : "")
             : $"{GatewayService.Instance.Describe(source.DisplayName)}: offline, retrying every {store.ReconnectInterval.TotalSeconds:0} s" + (store.LastError is { } err ? $" ({err})" : "");
         RefreshDashboard();
     }
+
+    private static bool OnStandby(IDataSource s) => s switch
+    {
+        RemoteMan.Data.PostgresDataSource p => p.OnStandby,
+        RemoteMan.Data.RedundantDataSource r => r.Active is RemoteMan.Data.PostgresDataSource a && a.OnStandby,
+        _ => false,
+    };
 
     private static void OnUi(Action a)
     {
