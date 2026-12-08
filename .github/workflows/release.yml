@@ -1,13 +1,21 @@
 name: release
 
-# Push a version tag (for example `git tag v0.2.0 && git push origin v0.2.0`) to build an installer
-# and publish it as a GitHub release. Installed copies of RemoteMan pick it up from there.
-# A tag with a suffix (v0.2.0-beta.1) is published as a prerelease, which installed copies skip
-# unless prereleases are turned on.
+# Stable releases publish themselves. Merging a pull request into main that changes <Version> in
+# src/RemoteMan.App/RemoteMan.App.csproj creates the vX.Y.Z tag on that merge commit, builds the installer and
+# publishes the GitHub release, with docs/release-notes/<version>.md as its text. Installed copies of RemoteMan
+# pick it up from there.
+#
+# Also runs from Actions > release > Run workflow on main (releases the csproj version if it has no release yet,
+# for example to retry a failed run) and on a v* tag pushed by hand, as before.
+# A version with a suffix (0.3.0-beta.1) is published as a prerelease, which installed copies skip unless
+# prereleases are turned on.
 
 on:
   push:
+    branches: [main]
+    paths: ['src/RemoteMan.App/RemoteMan.App.csproj']
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -17,9 +25,69 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Works out which version to release and makes sure its tag exists. A tag pushed with GITHUB_TOKEN starts no
+  # other workflow, so the release itself runs in the job below rather than from the tag push.
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Version and tag
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
+            version="${tag#v}"
+          else
+            if [ "$GITHUB_REF_NAME" != main ]; then
+              echo "::error::Stable releases come from main. Run this workflow on main, not $GITHUB_REF_NAME."
+              exit 1
+            fi
+            version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/RemoteMan.App/RemoteMan.App.csproj | head -n1)
+            tag="v$version"
+          fi
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Version '$version' is not MAJOR.MINOR.PATCH"
+            exit 1
+          fi
+
+          release=true
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::notice::$tag is already released, nothing to do."
+            release=false
+          elif git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "::notice::$tag exists without a release (an earlier run failed?). Releasing it."
+          else
+            git tag "$tag" "$GITHUB_SHA"
+            git push origin "refs/tags/$tag"
+            echo "::notice::Tagged $GITHUB_SHA as $tag."
+          fi
+
+          if [ "$release" = true ] && [ ! -f "docs/release-notes/$version.md" ]; then
+            echo "::warning::docs/release-notes/$version.md is missing, so the release text is the commit list."
+          fi
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "release=$release"
+          } >> "$GITHUB_OUTPUT"
+
+jobs:
   release:
+    needs: prepare
+    if: needs.prepare.outputs.release == 'true'
     runs-on: windows-latest
     env:
+      TAG: ${{ needs.prepare.outputs.tag }}
       VPK_VERSION: 1.2.161
       # Code signing (see build/pack.ps1 and docs/code-signing.md). Empty secrets = unsigned build.
       AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
@@ -33,17 +101,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
           fetch-depth: 0
 
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
 
-      - name: Read version from tag
+      - name: Version
         shell: pwsh
         run: |
-          $version = '${{ github.ref_name }}'.TrimStart('v')
-          if ($version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "Tag ${{ github.ref_name }} is not vMAJOR.MINOR.PATCH" }
+          $version = '${{ needs.prepare.outputs.version }}'
           "VERSION=$version" >> $env:GITHUB_ENV
           if ($version.Contains('-')) { "PRERELEASE=--pre" >> $env:GITHUB_ENV } else { "PRERELEASE=" >> $env:GITHUB_ENV }
 
@@ -54,8 +122,8 @@ jobs:
         run: |
           $written = "docs/release-notes/$env:VERSION.md"
           if (Test-Path $written) { Copy-Item $written release-notes.md; exit 0 }
-          $previous = git describe --tags --abbrev=0 --match 'v*' '${{ github.ref_name }}^' 2>$null
-          $range = if ($previous) { "$previous..${{ github.ref_name }}" } else { '${{ github.ref_name }}' }
+          $previous = git describe --tags --abbrev=0 --match 'v*' "$env:TAG^" 2>$null
+          $range = if ($previous) { "$previous..$env:TAG" } else { $env:TAG }
           $lines = git log $range --no-merges --pretty=format:'- %s'
           "## What's new`n`n$($lines -join "`n")" | Set-Content -Encoding utf8 release-notes.md
 
@@ -86,7 +154,13 @@ jobs:
           vpk upload github
           --repoUrl ${{ github.server_url }}/${{ github.repository }}
           --token ${{ secrets.GITHUB_TOKEN }}
-          --tag ${{ github.ref_name }}
+          --tag ${{ env.TAG }}
           --releaseName "RemoteMan ${{ env.VERSION }}"
           --publish
           ${{ env.PRERELEASE }}
+
+      # Make sure the release page shows the notes in full, whatever vpk put there.
+      - name: Release page text
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit ${{ env.TAG }} --repo ${{ github.repository }} --notes-file release-notes.md
