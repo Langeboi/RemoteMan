@@ -30,6 +30,7 @@ public static class DataSourceFactory
             .Select(cs => cfg.UseWindowsLogin ? WithWindowsLogin(cfg.Kind, cs) : cs)
             .Select(cs => route is null ? cs : RouteHosts(cfg.Kind, cs, route))
             .Select(cs => Single(cfg.Kind, cs, cfg.PollMilliseconds)).ToList();
+        if (route is not null) foreach (var p in members.OfType<PostgresDataSource>()) p.ViaGateway = true;
         return members.Count == 1 ? members[0] : new RedundantDataSource(members);
     }
 

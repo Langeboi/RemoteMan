@@ -52,6 +52,16 @@ public abstract partial class SqlDataSource : IDataSource
     protected abstract DbConnection CreateConnection();
     /// <summary>Drops this source's idle pooled connections (after one broke, the others may be stale too).</summary>
     protected virtual void ClearPool() { }
+
+    /// <summary>
+    /// A connection to the server failed: get ready for the next attempt. By default the pool is dropped; a source with
+    /// more than one server (a PostgreSQL primary + standby) also finds out which one to use now.
+    /// </summary>
+    protected virtual Task RecoverAsync(CancellationToken ct)
+    {
+        ClearPool();
+        return Task.CompletedTask;
+    }
     protected abstract IEnumerable<string> SchemaStatements { get; }
     /// <summary>Statement that increments a counter row of remoteman_meta (1 = entry revisions, 2 = chat messages) and returns the new value.</summary>
     protected abstract string NextCounterSql(int id);
@@ -95,6 +105,15 @@ public abstract partial class SqlDataSource : IDataSource
 
     /// <summary>True when the server refused a write because of the login's rights (a read-only login).</summary>
     protected virtual bool IsPermissionDenied(DbException ex) => false;
+
+    /// <summary>
+    /// True when the write was refused because the server itself only reads (a standby), not because of the login:
+    /// after a failover the connection may still be on the old primary, so the source looks for the new one and retries.
+    /// </summary>
+    protected virtual bool IsServerReadOnly(DbException ex) => false;
+
+    /// <summary>The last refused write was refused by the server (a standby), not because of the login's rights.</summary>
+    protected bool ReadOnlyBecauseOfServer { get; private set; }
 
     /// <summary>The login can read but not change anything; known after <see cref="InitializeAsync"/>.</summary>
     public bool IsReadOnly { get; private set; }
@@ -299,7 +318,24 @@ public abstract partial class SqlDataSource : IDataSource
         }
         try { return await SaveCoreAsync(entry, user, expectedRevision, ct); }
         // Not a connection problem, so it must not take the data source offline.
-        catch (DbException ex) when (IsPermissionDenied(ex)) { IsReadOnly = true; throw ReadOnlyError(); }
+        catch (DbException ex) when (IsPermissionDenied(ex))
+        {
+            ReadOnlyBecauseOfServer = IsServerReadOnly(ex);
+            // The server turned read-only under us (the old primary of a pair after a failover): follow the new
+            // primary and save there, instead of turning read-only for the rest of the session.
+            if (ReadOnlyBecauseOfServer && await TryBecomeWritableAsync(ct))
+            {
+                try
+                {
+                    var saved = await SaveCoreAsync(entry, user, expectedRevision, ct);
+                    ReadOnlyBecauseOfServer = false;
+                    return saved;
+                }
+                catch (DbException again) when (IsPermissionDenied(again)) { ReadOnlyBecauseOfServer = IsServerReadOnly(again); }
+            }
+            IsReadOnly = true;
+            throw ReadOnlyError();
+        }
     }
 
     private async Task<Entry> SaveCoreAsync(Entry entry, string user, long? expectedRevision, CancellationToken ct)
@@ -487,15 +523,17 @@ public abstract partial class SqlDataSource : IDataSource
             catch (Exception) when (++failures == 1 && !ct.IsCancellationRequested)
             {
                 // One dropped connection (a hiccup on the line or the gateway) isn't an outage: retry at once on a
-                // fresh connection, and only show offline when that fails too.
-                ClearPool();
-                try { await Task.Delay(500, ct); } catch (OperationCanceledException) { return; }
+                // fresh connection (on the new primary, when the server went away in a failover), and only show
+                // offline when that fails too.
+                try { await RecoverAsync(ct); await Task.Delay(200, ct); } catch (OperationCanceledException) { return; } catch (Exception) { }
             }
             catch (Exception)
             {
                 SetConnected(false);
-                // Server unreachable: back off, the RedundantDataSource decides about failover.
-                try { await Task.Delay(Math.Min(intervalMs * 5, 5000), ct); } catch (OperationCanceledException) { return; }
+                // Server unreachable: back off, and look again for a server that answers (a standby that took over).
+                try { await Task.Delay(Math.Min(intervalMs, 3000), ct); await RecoverAsync(ct); }
+                catch (OperationCanceledException) { return; }
+                catch (Exception) { }
             }
         }
     }
