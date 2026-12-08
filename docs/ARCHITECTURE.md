@@ -264,7 +264,9 @@ in [deploy/hosted](../deploy/hosted/README.md).
   resolve to, looked up when the window opens), kind and port. Checked again at Create against the tree as it is then.
 - **Entries** (`ScanImport.Plan`): the verified credential (Login = Saved), else Inherited when the folder has a login;
   IP, or DNS name with the IP as fallback; vendor icon; MAC for Wake-on-LAN; the gateway site on the entry or, with a
-  folder per subnet, on that folder. Saved subnets and choices are in `settings.json` (`ScannerSettings`).
+  folder per subnet, on that folder. Saved subnets and choices are in `settings.json` (`ScannerSettings`); logins typed
+  into the window are kept there too, the password under DPAPI. One that works becomes a credential entry in the folder's
+  Credentials folder (`ScanImport.WithTypedLogins`), or with that option off, an embedded login on each entry.
 
 ## Known gaps / next steps
 

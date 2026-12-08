@@ -387,4 +387,46 @@ public class NetworkScanTests
         Assert.Equal(["10.0.0.9"], e.Endpoints.Select(x => x.Host));
         Assert.Equal(3389, e.Endpoints[0].Port);
     }
+
+    private sealed class Rot : RemoteMan.Core.Security.ISecretProtector
+    {
+        public string Protect(string p) => "enc:" + p;
+        public string Unprotect(string p) => p[4..];
+    }
+
+    [Fact]
+    public void TypedLogins_BecomeCredentialsOrStayInTheEntry()
+    {
+        var typed = new ScanCredential(Guid.NewGuid(), ScanImport.TypedLoginName("admin", "CORP"), "admin", "CORP", "pw1", null, null);
+        var unused = new ScanCredential(Guid.NewGuid(), "root", "root", null, "pw2", null, null);
+        var lab = new Entry { Kind = EntryKind.Folder, Name = "Lab" };
+        Assert.Equal(@"CORP\admin", typed.Name);
+
+        ScanPlan Fresh()
+        {
+            var h = Host("10.0.0.5", F(EntryKind.Rdp, 3389, cred: typed.Id), F(EntryKind.Ssh, 22));
+            return ScanImport.Plan([new ScanChoice(h, "srv", h.Services)], [lab], new ScanEntryOptions { FolderId = lab.Id });
+        }
+
+        var saved = ScanImport.WithTypedLogins(Fresh(), [typed, unused], true, lab.Id, [lab], new Rot());
+        var folder = Assert.Single(saved.NewFolders);
+        Assert.Equal("Credentials", folder.Name);
+        Assert.Equal(lab.Id, folder.ParentId);
+        var cred = Assert.Single(saved.NewEntries, e => e.Kind == EntryKind.Credential);   // the unused one isn't saved
+        Assert.Equal(typed.Id, cred.Id);
+        Assert.Equal(folder.Id, cred.ParentId);
+        Assert.Equal("enc:pw1", cred.Credential!.ProtectedPassword);
+        Assert.Equal("CORP", cred.Credential.Domain);
+        Assert.Equal(EntryKind.Credential, saved.NewEntries[0].Kind);   // saved before the entries that link it
+        Assert.Equal(typed.Id, saved.NewEntries.Single(e => e.Kind == EntryKind.Rdp).CredentialId);
+
+        var embedded = ScanImport.WithTypedLogins(Fresh(), [typed], false, lab.Id, [lab], new Rot());
+        Assert.Empty(embedded.NewFolders);
+        var rdp = embedded.NewEntries.Single(e => e.Kind == EntryKind.Rdp);
+        Assert.Equal(LoginSource.Embedded, rdp.Login);
+        Assert.Null(rdp.CredentialId);
+        Assert.Equal("admin", rdp.Credential!.UserName);
+        Assert.Equal("enc:pw1", rdp.Credential.ProtectedPassword);
+        Assert.Null(embedded.NewEntries.Single(e => e.Kind == EntryKind.Ssh).Credential);
+    }
 }

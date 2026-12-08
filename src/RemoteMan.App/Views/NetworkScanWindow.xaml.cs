@@ -37,10 +37,16 @@ public sealed partial class ScanSubnetRow : ObservableObject
 
 public sealed partial class ScanCredentialRow : ObservableObject
 {
-    public required Entry Entry { get; init; }
-    public string Name => Entry.Name;
-    public string User => Entry.Credential?.Type == CredentialType.SshKey ? $"{Entry.Credential.UserName} (key)" : Entry.Credential?.UserName ?? "";
+    /// <summary>A saved credential entry, or null for a login typed into the scan window.</summary>
+    public Entry? Entry { get; init; }
+    public ScanLogin? Typed { get; init; }
+    public Guid Id => Entry?.Id ?? Typed!.Id;
+    public bool IsTyped => Typed is not null;
+    public string Name => Entry?.Name ?? ScanImport.TypedLoginName(Typed!.UserName, Typed.Domain);
+    public string User => Entry is null ? "typed here"
+        : Entry.Credential?.Type == CredentialType.SshKey ? $"{Entry.Credential.UserName} (key)" : Entry.Credential?.UserName ?? "";
     [ObservableProperty] private bool _selected;
+    partial void OnSelectedChanged(bool value) { if (Typed is not null) Typed.Selected = value; }
 }
 
 /// <summary>One found service: ticked = an entry gets made for it.</summary>
@@ -188,13 +194,15 @@ public partial class NetworkScanWindow : Window
     private readonly AppSettings _settings;
     private readonly ScannerSettings _cfg;
     private readonly ObservableCollection<ScanSubnetRow> _subnets = new();
-    private readonly List<ScanCredentialRow> _creds = new();
+    private readonly ObservableCollection<ScanCredentialRow> _creds = new();
     private readonly ObservableCollection<ScanDeviceRow> _rows = new();
     private readonly Dictionary<string, CheckBox> _serviceBoxes = new();
     private Dictionary<string, string[]> _resolved = new(StringComparer.OrdinalIgnoreCase);
     private Task? _resolving;
     private CancellationTokenSource? _scan;
     private readonly Stopwatch _clock = new();
+    /// <summary>Typed logins of the last scan, decrypted, for saving the ones that worked.</summary>
+    private List<ScanCredential> _typedUsed = new();
 
     public NetworkScanWindow(MainViewModel main, AppSettings settings, Guid? folder = null)
     {
@@ -228,8 +236,11 @@ public partial class NetworkScanWindow : Window
                 .ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase);
             foreach (var e in usable) _creds.Add(new ScanCredentialRow { Entry = e, Selected = chosen.Contains(e.Id) });
         }
+        foreach (var l in _cfg.Logins) _creds.Add(new ScanCredentialRow { Typed = l, Selected = l.Selected });
         CredentialList.ItemsSource = _creds;
         NoCredentials.Visibility = _creds.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _creds.CollectionChanged += (_, _) => NoCredentials.Visibility = _creds.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SaveLogins.IsChecked = _cfg.SaveLoginsAsCredentials;
 
         var folders = new List<ImportWindow.FolderChoice> { new(null, "(top level)") };
         if (main.Store is { } st)
@@ -351,11 +362,52 @@ public partial class NetworkScanWindow : Window
         _cfg.Services = _serviceBoxes.Where(kv => kv.Value.IsChecked == true).Select(kv => kv.Key).ToList();
         _cfg.ExtraPorts = ExtraPorts.Text.Trim() is { Length: > 0 } p ? p : null;
         // Ticked logins first, in their order, so the list keeps the order they're tried in.
-        _cfg.Credentials = _creds.Where(c => c.Selected).Select(c => c.Entry.Id).ToList();
+        _cfg.Credentials = _creds.Where(c => c.Selected && c.Entry is not null).Select(c => c.Id).ToList();
+        _cfg.SaveLoginsAsCredentials = SaveLogins.IsChecked == true;
         _cfg.FolderPerRange = FolderPerRange.IsChecked == true;
         _cfg.Address = (ScanAddressChoice)Math.Max(0, AddressBox.SelectedIndex);
         _cfg.HideExisting = HideExisting.IsChecked == true;
         try { _settings.Save(); } catch (Exception) { /* kept in memory; saved with the next settings change */ }
+    }
+
+    // ── Typed logins ──────────────────────────────────────────────────────────────────────────────────────
+
+    private void OnLoginTyped(object sender, RoutedEventArgs e)
+    {
+        UserHint.Visibility = UserBox.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden;
+        PassHint.Visibility = PassBox.Password.Length == 0 ? Visibility.Visible : Visibility.Hidden;
+        DomainHint.Visibility = DomainBox.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden;
+    }
+
+    private void OnLoginText(object sender, TextChangedEventArgs e) => OnLoginTyped(sender, e);
+
+    private void OnLoginKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        OnAddLogin(sender, e);
+    }
+
+    private void OnAddLogin(object sender, RoutedEventArgs e)
+    {
+        var user = UserBox.Text.Trim();
+        if (user.Length == 0 || PassBox.Password.Length == 0) { UserBox.Focus(); return; }
+        var domain = DomainBox.Text.Trim() is { Length: > 0 } d ? d : null;
+        var login = new ScanLogin { UserName = user, Domain = domain, ProtectedPassword = new DpapiSecretProtector().Protect(PassBox.Password) };
+        _cfg.Logins.Add(login);
+        _creds.Add(new ScanCredentialRow { Typed = login, Selected = true });
+        UserBox.Text = "";
+        PassBox.Password = "";
+        UserBox.Focus();
+        SaveChoices();
+    }
+
+    private void OnRemoveLogin(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not ScanCredentialRow { Typed: { } t } row) return;
+        _creds.Remove(row);
+        _cfg.Logins.Remove(t);
+        SaveChoices();
     }
 
     // ── Scan ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -377,22 +429,31 @@ public partial class NetworkScanWindow : Window
 
         var creds = new List<ScanCredential>();
         var skipped = new List<string>();
+        var dpapi = new DpapiSecretProtector();
         foreach (var row in _creds.Where(c => c.Selected))
         {
             try
             {
-                var r = Secrets.Resolve(row.Entry, store, protector);
-                creds.Add(new ScanCredential(row.Entry.Id, row.Entry.Name, r.UserName, r.Domain, r.Password, r.PrivateKey, r.Passphrase));
+                if (row.Typed is { } t)
+                {
+                    var pw = t.ProtectedPassword is { Length: > 0 } pp ? dpapi.Unprotect(pp) : null;
+                    var (user, domain) = (t.UserName, t.Domain);
+                    creds.Add(new ScanCredential(row.Id, row.Name, user, domain, pw, null, null));
+                    continue;
+                }
+                var r = Secrets.Resolve(row.Entry!, store, protector);
+                creds.Add(new ScanCredential(row.Id, row.Name, r.UserName, r.Domain, r.Password, r.PrivateKey, r.Passphrase));
             }
-            catch (Exception) { skipped.Add(row.Entry.Name); }
+            catch (Exception) { skipped.Add(row.Name); }
         }
+        _typedUsed = creds.Where(c => _creds.Any(r => r.IsTyped && r.Id == c.Id)).ToList();
         SaveChoices();
 
         _rows.Clear();
         UpdateSummary();
         if (_resolving is not null) await _resolving;
         var index = new ScanIndex(store.Entries, _resolved);
-        var credNames = _creds.ToDictionary(c => c.Entry.Id, c => c.Entry.Name);
+        var credNames = _creds.ToDictionary(c => c.Id, c => c.Name);
 
         var gw = GatewayService.Instance;
         var scanner = new NetworkScanner
@@ -511,6 +572,8 @@ public partial class NetworkScanWindow : Window
             User = store.User,
         };
         var plan = ScanImport.Plan(choices, store.Entries, options, id => id is { } g && store.Get(g) is { } f ? store.GatewayFor(f) : null);
+        if (_main.Protector is { } protector)
+            plan = ScanImport.WithTypedLogins(plan, _typedUsed, SaveLogins.IsChecked == true, options.FolderId, store.Entries, protector, store.User);
         // Only icons this version can draw.
         foreach (var entry in plan.NewEntries.Where(x => x.Icon is not null && VendorMarks.Find(x.Icon) is null)) entry.Icon = null;
         try

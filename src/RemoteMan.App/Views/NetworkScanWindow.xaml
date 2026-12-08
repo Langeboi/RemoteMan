@@ -158,18 +158,37 @@
                             <ItemsControl x:Name="CredentialList">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <CheckBox IsChecked="{Binding Selected}" Margin="0,1" AutomationProperties.Name="{Binding Name}">
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" MaxWidth="150" />
-                                                <TextBlock Text="{Binding User}" Style="{StaticResource MutedText}" FontSize="11" Margin="6,0,0,0" TextTrimming="CharacterEllipsis" MaxWidth="100" />
-                                            </StackPanel>
-                                        </CheckBox>
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Content="✕" Style="{StaticResource FlatButton}" Padding="4,0" MinHeight="18" FontSize="10"
+                                                    ToolTip="Remove this login" Click="OnRemoveLogin" Tag="{Binding}" AutomationProperties.Name="Remove login"
+                                                    Visibility="{Binding IsTyped, Converter={StaticResource BoolVisN}}" />
+                                            <CheckBox IsChecked="{Binding Selected}" Margin="0,1" AutomationProperties.Name="{Binding Name}">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" MaxWidth="150" />
+                                                    <TextBlock Text="{Binding User}" Style="{StaticResource MutedText}" FontSize="11" Margin="6,0,0,0" TextTrimming="CharacterEllipsis" MaxWidth="100" />
+                                                </StackPanel>
+                                            </CheckBox>
+                                        </DockPanel>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <TextBlock x:Name="NoCredentials" Text="No saved logins with a password or SSH key yet." Style="{StaticResource MutedText}" FontSize="11" TextWrapping="Wrap" />
+                            <TextBlock x:Name="NoCredentials" Text="No logins yet. Tick saved credentials here, or type user names and passwords below." Style="{StaticResource MutedText}" FontSize="11" TextWrapping="Wrap" />
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                                <TextBox x:Name="UserBox" Margin="0,0,3,0" TextChanged="OnLoginText" KeyDown="OnLoginKeyDown" AutomationProperties.Name="User name" />
+                                <TextBlock x:Name="UserHint" Text="User name" Style="{StaticResource MutedText}" FontSize="11" IsHitTestVisible="False" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                <PasswordBox x:Name="PassBox" Grid.Column="1" Margin="3,0,0,0" PasswordChanged="OnLoginTyped" KeyDown="OnLoginKeyDown" AutomationProperties.Name="Password" />
+                                <TextBlock x:Name="PassHint" Grid.Column="1" Text="Password" Style="{StaticResource MutedText}" FontSize="11" IsHitTestVisible="False" Margin="9,0,0,0" VerticalAlignment="Center" />
+                                <TextBox x:Name="DomainBox" Grid.Row="1" Margin="0,4,3,0" TextChanged="OnLoginText" KeyDown="OnLoginKeyDown" AutomationProperties.Name="Domain"
+                                         ToolTip="Optional: the Windows domain (CORP), for RDP logins." />
+                                <TextBlock x:Name="DomainHint" Grid.Row="1" Text="Domain (optional)" Style="{StaticResource MutedText}" FontSize="11" IsHitTestVisible="False" Margin="6,4,0,0" VerticalAlignment="Center" />
+                                <Button Grid.Row="1" Grid.Column="1" Content="Add login" Margin="3,4,0,0" Click="OnAddLogin" />
+                            </Grid>
+                            <CheckBox x:Name="SaveLogins" Content="Save typed logins that work as credentials" Margin="0,6,0,0"
+                                      ToolTip="On: a typed login that works is saved once as a credential in the folder's Credentials folder and linked to the entries. Off: it's typed into each new entry instead." />
                             <TextBlock Style="{StaticResource MutedText}" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0"
-                                       Text="Tried in this order on SSH, RDP with NLA and web pages with a login pop-up, until one works. The device itself checks them, and the one that works is linked to the new entry. Wrong passwords count toward lockouts." />
+                                       Text="Tried in this order on SSH, RDP with NLA and web pages with a login pop-up: if one is refused, the next is tried. The device itself checks them, and the one that works goes on the new entry. Typed passwords are kept encrypted for your Windows account. Wrong passwords count toward lockouts." />
                         </StackPanel>
                     </ScrollViewer>
                 </DockPanel>

@@ -1,6 +1,7 @@
 using System.Net;
 using RemoteMan.Core.Model;
 using RemoteMan.Core.Networking;
+using RemoteMan.Core.Security;
 
 namespace RemoteMan.Core.Discovery;
 
@@ -209,6 +210,50 @@ public static class ScanImport
         }
         return new ScanPlan(folders, made);
     }
+
+    /// <summary>
+    /// Logins typed into the scan window (not saved credentials) that worked: saved as credential entries in the
+    /// folder's "Credentials" folder and linked, or with <paramref name="saveAsCredentials"/> off, typed into each
+    /// entry itself. The password is encrypted with the data source's protector either way.
+    /// </summary>
+    public static ScanPlan WithTypedLogins(ScanPlan plan, IReadOnlyList<ScanCredential> typed, bool saveAsCredentials, Guid? folderId,
+        IEnumerable<Entry> entries, ISecretProtector protector, string? user = null)
+    {
+        var used = typed.Where(t => plan.NewEntries.Any(e => e.CredentialId == t.Id)).ToList();
+        if (used.Count == 0) return plan;
+        CredentialData Data(ScanCredential t) => new()
+        {
+            Type = CredentialType.Password,
+            UserName = t.UserName,
+            Domain = string.IsNullOrWhiteSpace(t.Domain) ? null : t.Domain,
+            ProtectedPassword = string.IsNullOrEmpty(t.Password) ? null : protector.Protect(t.Password),
+        };
+
+        var folders = plan.NewFolders.ToList();
+        var credentials = new List<Entry>();
+        if (saveAsCredentials)
+        {
+            var parent = CredentialFolders.PlaceNewCredential(folderId, entries.Concat(folders), out var newFolder);
+            if (newFolder is not null) { newFolder.CreatedBy = user; folders.Add(newFolder); }
+            foreach (var t in used)
+                credentials.Add(new Entry { Id = t.Id, Kind = EntryKind.Credential, Name = t.Name, ParentId = parent, CreatedBy = user, Credential = Data(t) });
+        }
+        else
+        {
+            foreach (var e in plan.NewEntries)
+            {
+                if (used.FirstOrDefault(t => t.Id == e.CredentialId) is not { } t) continue;
+                e.Login = LoginSource.Embedded;
+                e.CredentialId = null;
+                e.Credential = Data(t);
+            }
+        }
+        return new ScanPlan(folders, credentials.Concat(plan.NewEntries).ToList());
+    }
+
+    /// <summary>"CORP\ann" or "ann" for a typed login's name.</summary>
+    public static string TypedLoginName(string user, string? domain) =>
+        string.IsNullOrWhiteSpace(domain) || user.Contains('\\') || user.Contains('@') ? user : $"{domain.Trim()}\\{user}";
 
     private static string UrlHost(string host) =>
         IPAddress.TryParse(host, out var ip) && ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? $"[{host}]" : host;
