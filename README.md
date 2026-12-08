@@ -106,7 +106,7 @@ relay) runs as one container per server. Save this as `compose.yaml` on the firs
 ```yaml
 services:
   remoteman:
-    image: ghcr.io/langeboi/remoteman-server:test     # :latest once there is a release
+    image: ghcr.io/langeboi/remoteman-server:latest     # :test for test builds
     container_name: remoteman
     network_mode: host            # PostgreSQL on 5432, admin page on 4433
     restart: unless-stopped
@@ -123,7 +123,7 @@ services:
       options: {max-size: "10m", max-file: "3"}
 
   relay:                          # shared sessions for teammates on other networks (optional)
-    image: ghcr.io/langeboi/remoteman-server:test
+    image: ghcr.io/langeboi/remoteman-server:latest
     command: relay
     network_mode: host            # port 47120
     restart: unless-stopped
@@ -136,7 +136,7 @@ volumes:
 
 Then open `https://<server>:4433`, sign in as `remoteman` (the password is in `docker compose logs remoteman`)
 and add the second server under **Servers > Add server**: it gives you that server's `compose.yaml`,
-join key included. Until the first release only the `:test` image exists; switch both lines to `:latest` after it. More in [deploy/docker](deploy/docker/README.md);
+join key included. Use `:test` instead of `:latest` to follow test builds; `deploy/switch-channel.sh` switches an existing server either way. More in [deploy/docker](deploy/docker/README.md);
 the script for servers without Docker is still in [deploy/postgres](deploy/postgres/README.md).
 
 ## Gateway: other networks without a VPN
@@ -146,7 +146,7 @@ forwarding on their side. A relay runs at home (or anywhere with a public IP) an
 network; both only connect out, and RemoteMan's traffic is encrypted end to end through them.
 
 - **Set up the relay with one command** on any Linux box:
-  `curl -fsSL https://raw.githubusercontent.com/langeboi/remoteman/test/all-features/deploy/gateway/install-relay.sh | sudo sh`.
+  `curl -fsSL https://raw.githubusercontent.com/langeboi/remoteman/main/deploy/gateway/install-relay.sh | sudo sh`.
   It prints a one-time link that creates your admin.
 - **Manage everything in the relay's web admin console** at `https://<your relay>/rmrelay/`: add sites, start
   connectors with a one-line install, set which subnets each site may reach, invite people and PCs, pause or remove
@@ -168,7 +168,7 @@ and installs the .NET 10 desktop runtime first if the PC doesn't have it. Your e
 To try a build before it's released, open a run of the
 [build workflow](https://github.com/Langeboi/RemoteMan/actions/workflows/build.yml) and download the
 `RemoteMan-Setup-…` artifact (sign in to GitHub first). Test builds are numbered below the next release
-(`0.1.0-ci.42`), so an installed test build updates to the real release when it comes out.
+(`0.3.0-ci.42` while 0.3.0 is the next release), so an installed test build updates to the real release when it comes out.
 
 ### Build the installer yourself
 

@@ -6,7 +6,7 @@
 #   docker logs remoteman-relay   -> the one-time link for the admin console's first admin (https://<your name>/rmrelay/)
 services:
   relay:
-    image: ghcr.io/langeboi/remoteman-gateway:test
+    image: ghcr.io/langeboi/remoteman-gateway:latest
     container_name: remoteman-relay
     command: relay
     restart: unless-stopped

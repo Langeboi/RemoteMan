@@ -94,6 +94,8 @@ copies the database again when it's back. `docker exec remoteman remoteman-db di
 (WAL, logs, backups, database, the slots and the biggest tables); `remoteman-db cleanup` does the clean-up now.
 
 **Upgrade**: `docker compose pull && docker compose up -d`, one server at a time, standbys first.
+Switch between releases (`:latest`) and test builds (`:test`) with `curl -fsSL https://raw.githubusercontent.com/langeboi/remoteman/main/deploy/switch-channel.sh | sudo sh -s stable` (or `-s test`); it edits the compose file and restarts.
+
 The data stays in the `remoteman-data` volume.
 
 **Backups**: every night at `BACKUP_AT` (default 03:00) the primary writes a `pg_dump` to

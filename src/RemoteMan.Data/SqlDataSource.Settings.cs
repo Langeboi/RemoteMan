@@ -30,6 +30,14 @@ public abstract partial class SqlDataSource
         try { await using var cmd = Cmd(c, sql); await cmd.ExecuteNonQueryAsync(ct); SettingsReady = true; }
         catch (DbException) { SettingsReady = await TableExistsAsync(c, "remoteman_settings", ct); }
         if (!SettingsReady) { CanChangeSettings = false; return; }
+        // The baseline for change polling, taken now: left to the first poll, a change made between opening and that
+        // poll would become the baseline and never be announced.
+        try
+        {
+            await using var stampCmd = Cmd(c, "SELECT COALESCE(MAX(updated_at), 0) + COUNT(*) FROM remoteman_settings");
+            Interlocked.CompareExchange(ref _seenSettingsStamp, Convert.ToInt64(await stampCmd.ExecuteScalarAsync(ct)), -1);
+        }
+        catch (DbException) { }
         bool? admin = null;
         try { admin = await IsServerAdminAsync(c, ct); }
         catch (DbException) { }

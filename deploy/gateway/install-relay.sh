@@ -1,7 +1,7 @@
 #!/bin/sh
 # RemoteMan gateway relay: one-command install on a Linux box (a VM, a VPS, a NAS with Docker).
 #
-#   curl -fsSL https://raw.githubusercontent.com/langeboi/remoteman/test/all-features/deploy/gateway/install-relay.sh | sudo sh
+#   curl -fsSL https://raw.githubusercontent.com/langeboi/remoteman/main/deploy/gateway/install-relay.sh | sudo sh
 #
 # It asks two questions (the relay's public name, and whether it gets its own certificate or sits behind your
 # proxy), installs Docker if it's missing, writes /opt/remoteman-gateway/compose.yaml, starts the relay and prints
@@ -11,7 +11,7 @@
 set -eu
 
 DIR=${DIR:-/opt/remoteman-gateway}
-IMAGE=${IMAGE:-ghcr.io/langeboi/remoteman-gateway:test}
+IMAGE=${IMAGE:-ghcr.io/langeboi/remoteman-gateway:latest}
 
 say() { printf '%s\n' "$*"; }
 ask() {  # ask "question" default -> answer (reads the terminal even under curl | sh)

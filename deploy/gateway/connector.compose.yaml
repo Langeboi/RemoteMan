@@ -3,7 +3,7 @@
 # relay prints this file with the right RELAY_URL and SITE_TOKEN filled in.
 services:
   connector:
-    image: ghcr.io/langeboi/remoteman-gateway:test
+    image: ghcr.io/langeboi/remoteman-gateway:latest
     container_name: remoteman-connector
     command: connector
     # The host's own DNS and routes: internal names (server.school.local) resolve and every subnet the machine

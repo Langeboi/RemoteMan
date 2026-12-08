@@ -26,7 +26,7 @@ The relay doesn't have to be where the database or the devices are: they just ne
 On the Linux box that will run the relay:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/langeboi/remoteman/test/all-features/deploy/gateway/install-relay.sh | sudo sh
+curl -fsSL https://raw.githubusercontent.com/langeboi/remoteman/main/deploy/gateway/install-relay.sh | sudo sh
 ```
 
 It asks for the relay's public name and whether it gets its own certificate (Caddy) or sits behind your proxy,
@@ -173,7 +173,7 @@ docker exec -it remoteman-relay gateway site add school
 It prints one `docker run` line with the relay address and the site's token filled in, then waits:
 
 ```text
-docker run -d --name remoteman-connector --restart unless-stopped --network host -e RELAY_URL=https://remoteman.mydomain.dk -e SITE_TOKEN=… -e NAME=school-1 -v remoteman-connector:/data ghcr.io/langeboi/remoteman-gateway:test connector
+docker run -d --name remoteman-connector --restart unless-stopped --network host -e RELAY_URL=https://remoteman.mydomain.dk -e SITE_TOKEN=… -e NAME=school-1 -v remoteman-connector:/data ghcr.io/langeboi/remoteman-gateway:latest connector
 
 Waiting for school's connector to come online (Ctrl+C to stop waiting; the connector can come later) |
 ```
@@ -237,6 +237,8 @@ sites on one address) shows its default site; give those entries their own IP or
 | `gateway admin setup` / `add` / `reset` / `remove` / `list` | Admin console accounts |
 
 Upgrade: `docker compose pull && docker compose up -d` on the relay and on each connector.
+Switch between releases (`:latest`) and test builds (`:test`) with `curl -fsSL https://raw.githubusercontent.com/langeboi/remoteman/main/deploy/switch-channel.sh | sudo sh -s stable` (or `-s test`); it edits the compose file and restarts.
+
 
 ## Security notes
 
