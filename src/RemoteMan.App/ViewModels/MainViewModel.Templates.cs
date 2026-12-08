@@ -74,4 +74,6 @@ public partial class MainViewModel
 
     /// <summary>Opens the Templates window (set by the window).</summary>
     public Action? TemplatesDialog { get; set; }
+    /// <summary>Opens the network scan; new entries go into the given folder (null = the selected one).</summary>
+    public Action<Guid?>? NetworkScanDialog { get; set; }
 }
