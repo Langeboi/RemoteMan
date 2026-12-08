@@ -9,14 +9,49 @@
             <ColumnDefinition Width="22" />
         </Grid.ColumnDefinitions>
         <TextBlock x:Name="State" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-        <wfi:WindowsFormsHost x:Name="Host" />
+        <wfi:WindowsFormsHost x:Name="Host" AllowDrop="True" DragEnter="OnHostDragOver" DragOver="OnHostDragOver" Drop="OnHostDrop" />
+
+        <!-- Shown while the session connects. The RDP control is hidden meanwhile (WPF can't draw over it),
+             then revealed once the remote desktop is ready to show. -->
+        <!-- Shown while the session connects: a spinning ring and the address.
+             The RDP control is hidden meanwhile (WPF can't draw over it), then revealed once the desktop is ready. -->
+        <Grid x:Name="Connecting" Background="{StaticResource Work}" Visibility="Collapsed">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420" Margin="24">
+                <!-- Windows 11 style ring: a faint track and an arc that grows and shrinks as it turns (drawn in code). -->
+                <Grid Width="40" Height="40" HorizontalAlignment="Center" Margin="0,0,0,26">
+                    <Ellipse Width="39" Height="39" Stroke="{StaticResource Border}" StrokeThickness="3" />
+                    <Path x:Name="Arc" Stroke="{StaticResource Accent}" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                </Grid>
+                <TextBlock x:Name="ConnHost" Foreground="{StaticResource TextStrong}" FontFamily="{StaticResource MonoFont}" FontSize="15"
+                           HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="ConnStage" Foreground="{StaticResource Faint}" FontSize="12" HorizontalAlignment="Center" Margin="0,6,0,0"
+                           TextWrapping="Wrap" TextAlignment="Center" />
+                <TextBlock x:Name="ConnFallback" Visibility="Collapsed" Foreground="{StaticResource Warn}" FontSize="11" HorizontalAlignment="Center"
+                           Margin="0,8,0,0" TextWrapping="Wrap" TextAlignment="Center" />
+                <Button Style="{StaticResource FlatButton}" Content="Cancel" HorizontalAlignment="Center" Margin="0,22,0,0" Padding="12,3"
+                        FontSize="11" Click="OnCancelConnect" AutomationProperties.Name="Cancel connecting" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Shown while a dropped session is picked up again in the background: a small ring and one quiet line.
+             It works for up to a minute; the desktop comes back on its own, or the tab closes. -->
+        <Grid x:Name="Reconnecting" Background="{StaticResource Work}" Visibility="Collapsed">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Grid Width="14" Height="14" Margin="0,0,9,0" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                    <Grid.RenderTransform><RotateTransform x:Name="ReconnSpin" /></Grid.RenderTransform>
+                    <Ellipse Stroke="{StaticResource Border}" StrokeThickness="2" />
+                    <Path Data="M7,1 A6,6 0 0 1 13,7" Stroke="{StaticResource Accent}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                </Grid>
+                <TextBlock x:Name="ReconnText" Foreground="{StaticResource Faint}" FontSize="12" VerticalAlignment="Center" Text="Reconnecting…" />
+            </StackPanel>
+        </Grid>
 
         <!-- Side strip: drop files here (or click) to send them to the remote session -->
         <Border x:Name="Strip" Grid.Column="1" Background="{StaticResource Panel}" BorderBrush="{StaticResource Border}" BorderThickness="1,0,0,0"
                 AllowDrop="True" Drop="OnDrop" DragOver="OnDragOver" DragLeave="OnDragLeave">
             <StackPanel>
                 <Button Style="{StaticResource FlatButton}" Height="96" Padding="0" Click="OnSendFiles"
-                        ToolTip="Send files: drop files here or click to pick, then press Ctrl+V in the remote folder"
+                        ToolTip="Send files: drop files here or click to pick, then press Ctrl+V in the remote folder. Or drop them straight onto the remote desktop or folder."
                         AutomationProperties.Name="Send files to remote">
                     <TextBlock Text="Send files" FontSize="11">
                         <TextBlock.LayoutTransform><RotateTransform Angle="90" /></TextBlock.LayoutTransform>
@@ -24,5 +59,20 @@
                 </Button>
             </StackPanel>
         </Border>
+
+        <!-- A Popup is its own window, so it shows on top of the RDP control (WPF can't draw over it otherwise). -->
+        <Popup x:Name="Notice" PlacementTarget="{Binding ElementName=Host}" Placement="Relative" AllowsTransparency="False"
+               StaysOpen="True" PopupAnimation="None">
+            <Border CornerRadius="{StaticResource Radius}" Background="{StaticResource Panel}" BorderBrush="{StaticResource Accent}" BorderThickness="1" Padding="12,8" MaxWidth="460">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Content="✕" Width="22" Height="22" Padding="0"
+                            VerticalAlignment="Top" Margin="10,0,0,0" Click="OnCloseNotice" AutomationProperties.Name="Close" />
+                    <StackPanel>
+                        <TextBlock x:Name="NoticeTitle" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock x:Name="NoticeText" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+        </Popup>
     </Grid>
 </UserControl>

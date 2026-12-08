@@ -4,3 +4,6 @@ publish/
 *.user
 .vs/
 src/RemoteMan.App/Assets/terminal/vendor/
+__pycache__/
+releases/
+src/RemoteMan.App/changelog.json

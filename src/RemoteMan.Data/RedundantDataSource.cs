@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Net.Sockets;
+using RemoteMan.Core.Chat;
 using RemoteMan.Core.Model;
 using RemoteMan.Core.Storage;
 
@@ -11,7 +12,7 @@ namespace RemoteMan.Data;
 /// Calls go to the active member; on a connection-level failure the next member becomes
 /// active and subscribers get a full-resync signal. Replication itself is the database's job.
 /// </summary>
-public sealed class RedundantDataSource : IDataSource
+public sealed class RedundantDataSource : IDataSource, IChatSource
 {
     private readonly IReadOnlyList<IDataSource> _members;
     private int _active;
@@ -22,13 +23,20 @@ public sealed class RedundantDataSource : IDataSource
     {
         if (members.Count == 0) throw new ArgumentException("At least one data source is required.");
         _members = members;
-        foreach (var m in members) m.Changed += (s, e) => { if (ReferenceEquals(s, Active)) Changed?.Invoke(this, e); };
+        foreach (var m in members)
+        {
+            m.Changed += (s, e) => { if (ReferenceEquals(s, Active)) Changed?.Invoke(this, e); };
+            m.ConnectionChanged += (s, up) => { if (ReferenceEquals(s, Active)) ConnectionChanged?.Invoke(this, up); };
+        }
     }
 
     public IDataSource Active => _members[_active];
     public string DisplayName => _members.Count == 1 ? Active.DisplayName : $"{Active.DisplayName} (+{_members.Count - 1} standby)";
     public DataSourceKind Kind => Active.Kind;
     public bool SupportsPresence => Active.SupportsPresence;
+    public bool IsConnected => Active.IsConnected;
+    public string? DatabaseUser => Active.DatabaseUser;
+    public event EventHandler<bool>? ConnectionChanged;
 
     public event EventHandler<ChangeSignal>? Changed;
     public event EventHandler<IDataSource>? FailedOver;
@@ -67,7 +75,9 @@ public sealed class RedundantDataSource : IDataSource
         }
         catch { /* the next Run attempt will move on again */ }
         FailedOver?.Invoke(this, Active);
+        ConnectionChanged?.Invoke(this, Active.IsConnected);
         Changed?.Invoke(this, new ChangeSignal(ChangeSignalKind.Entries));
+        Changed?.Invoke(this, new ChangeSignal(ChangeSignalKind.Chat));
     }
 
     public Task InitializeAsync(CancellationToken ct = default) => Run(m => m.InitializeAsync(ct));
@@ -78,6 +88,31 @@ public sealed class RedundantDataSource : IDataSource
     public Task HeartbeatPresenceAsync(Presence p, CancellationToken ct = default) => Run(m => m.HeartbeatPresenceAsync(p, ct));
     public Task ClearPresenceAsync(string user, string machine, CancellationToken ct = default) => Run(m => m.ClearPresenceAsync(user, machine, ct));
     public Task<IReadOnlyList<Presence>> GetPresenceAsync(CancellationToken ct = default) => Run(m => m.GetPresenceAsync(ct));
+    public bool SupportsSharing => Active.SupportsSharing;
+    public Task PutShareInviteAsync(RemoteMan.Core.Sharing.ShareInvite i, CancellationToken ct = default) => Run(m => m.PutShareInviteAsync(i, ct));
+    public Task SetShareInviteStateAsync(Guid id, RemoteMan.Core.Sharing.ShareInviteState st, CancellationToken ct = default) => Run(m => m.SetShareInviteStateAsync(id, st, ct));
+    public Task<IReadOnlyList<RemoteMan.Core.Sharing.ShareInvite>> GetShareInvitesAsync(CancellationToken ct = default) => Run(m => m.GetShareInvitesAsync(ct));
+
+    public bool SupportsSettings => Active.SupportsSettings;
+    public bool CanChangeSettings => Active.CanChangeSettings;
+    public Task<IReadOnlyList<SharedSetting>> GetSettingsAsync(CancellationToken ct = default) => Run(m => m.GetSettingsAsync(ct));
+    public Task PutSettingAsync(string name, string value, string user, CancellationToken ct = default) => Run(m => m.PutSettingAsync(name, value, user, ct));
+
+    // Chat goes to the active member too, with the same failover.
+    private IChatSource ChatOf(IDataSource m) => m as IChatSource ?? throw new NotSupportedException($"{m.DisplayName} has no chat.");
+    public bool SupportsChat => Active is IChatSource { SupportsChat: true };
+    public Task<IReadOnlyList<ChatRoom>> GetChatRoomsAsync(CancellationToken ct = default) => Run(m => ChatOf(m).GetChatRoomsAsync(ct));
+    public Task SaveChatRoomAsync(ChatRoom room, CancellationToken ct = default) => Run(m => ChatOf(m).SaveChatRoomAsync(room, ct));
+    public Task<StoredChatMessage> PostChatMessageAsync(StoredChatMessage message, CancellationToken ct = default) => Run(m => ChatOf(m).PostChatMessageAsync(message, ct));
+    public Task<IReadOnlyList<StoredChatMessage>> GetChatMessagesAsync(long sinceSeq, CancellationToken ct = default) => Run(m => ChatOf(m).GetChatMessagesAsync(sinceSeq, ct));
+    public Task<long> GetChatSeqAsync(CancellationToken ct = default) => Run(m => ChatOf(m).GetChatSeqAsync(ct));
+    public Task<IReadOnlyDictionary<Guid, long>> GetChatReadsAsync(string user, CancellationToken ct = default) => Run(m => ChatOf(m).GetChatReadsAsync(user, ct));
+    public Task SetChatReadAsync(string user, Guid roomId, long seq, CancellationToken ct = default) => Run(m => ChatOf(m).SetChatReadAsync(user, roomId, seq, ct));
+    public Task<IReadOnlyList<string>> GetChatUsersAsync(CancellationToken ct = default) => Run(m => ChatOf(m).GetChatUsersAsync(ct));
+    public bool SupportsChatFiles => Active is IChatSource { SupportsChatFiles: true };
+    public Task PostChatFileAsync(StoredChatFile file, CancellationToken ct = default) => Run(m => ChatOf(m).PostChatFileAsync(file, ct));
+    public Task<StoredChatFile?> GetChatFileAsync(Guid id, CancellationToken ct = default) => Run(m => ChatOf(m).GetChatFileAsync(id, ct));
+    public Task<int> DeleteChatMessagesAsync(DateTimeOffset before, CancellationToken ct = default) => Run(m => ChatOf(m).DeleteChatMessagesAsync(before, ct));
 
     public Task StartChangeFeedAsync(CancellationToken ct = default)
     {
