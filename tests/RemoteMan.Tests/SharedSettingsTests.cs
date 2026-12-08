@@ -39,7 +39,6 @@ public class SharedSettingsTests
         await b.OpenAsync();
         var heard = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         b.SettingsChanged += (_, _) => heard.TrySetResult();
-        await Task.Delay(400);   // b's poll has seen the empty table
 
         await a.Source.PutSettingAsync("integration.zabbix", "{}", a.User);
         Assert.Same(heard.Task, await Task.WhenAny(heard.Task, Task.Delay(5000)));
