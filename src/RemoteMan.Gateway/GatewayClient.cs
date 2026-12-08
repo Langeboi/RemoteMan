@@ -608,3 +608,65 @@ public sealed class LocalForwarder : IDisposable
         Interlocked.Exchange(ref _readyBox, null)?.Tunnel.Dispose();
     }
 }
+
+/// <summary>
+/// A tunnel as a plain stream, for code that talks to the target itself (the network scan's protocol checks)
+/// instead of handing a local port to another program. Disposing it closes the tunnel.
+/// </summary>
+public sealed class GatewayTunnelStream(GatewayTunnel tunnel) : Stream
+{
+    private readonly byte[] _frame = new byte[SecureChannel.MaxPlaintext];
+    private int _at, _len;
+    private bool _ended;
+
+    public string Target => tunnel.Target;
+
+    /// <summary>Opens a tunnel to host:port through the site and wraps it.</summary>
+    public static async Task<Stream> OpenAsync(GatewayClient client, string site, string host, int port, CancellationToken ct)
+    {
+        var target = host.Contains(':') && !host.StartsWith('[') ? $"[{host}]:{port}" : $"{host}:{port}";
+        return new GatewayTunnelStream(await client.OpenAsync(site, [target], ct));
+    }
+
+    public override bool CanRead => true;
+    public override bool CanSeek => false;
+    public override bool CanWrite => true;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    public override void Flush() { }
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+
+    public override int Read(byte[] buffer, int offset, int count) => ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
+    public override void Write(byte[] buffer, int offset, int count) => WriteAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) => ReadAsync(buffer.AsMemory(offset, count), ct).AsTask();
+    public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken ct) => WriteAsync(buffer.AsMemory(offset, count), ct).AsTask();
+
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+    {
+        while (_at >= _len)
+        {
+            if (_ended) return 0;
+            var n = await tunnel.Channel.ReceiveAsync(_frame, ct);
+            if (n < 0) { _ended = true; return 0; }
+            _at = 0;
+            _len = n;
+        }
+        var take = Math.Min(buffer.Length, _len - _at);
+        _frame.AsMemory(_at, take).CopyTo(buffer);
+        _at += take;
+        return take;
+    }
+
+    public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
+    {
+        if (buffer.Length == 0) return;
+        await tunnel.Channel.SendAsync(buffer, ct);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) tunnel.Dispose();
+        base.Dispose(disposing);
+    }
+}

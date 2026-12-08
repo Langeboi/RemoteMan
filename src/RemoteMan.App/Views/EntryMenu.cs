@@ -39,6 +39,7 @@ public static class EntryMenu
         ["collapse"] = G("M3,9 L7,5 L11,9"),
         ["refresh"] = G("M11.5,4.5 A5,5 0 1 0 12,8 M11.5,1.5 V4.5 H8.5"),
         ["import"] = G("M7,1.5 V9 M4,6 L7,9 L10,6 M2,10 V12.5 H12 V10"),
+        ["scan"] = G("M6,1.5 A4.5,4.5 0 1 0 6,10.5 A4.5,4.5 0 1 0 6,1.5 M9.3,9.3 L12.5,12.5 M3.5,6 H8.5 M6,3.5 V8.5"),
         ["rdp"] = G("M1.5,2.5 H12.5 V9.5 H1.5 Z M4.5,12.5 H9.5 M7,9.5 V12.5"),
         ["ssh"] = G("M1.5,2.5 H12.5 V11.5 H1.5 Z M4,5.5 L6,7 L4,8.5 M7.5,9 H10"),
         ["web"] = G("M12.5,7 A5.5,5.5 0 1 1 1.5,7 A5.5,5.5 0 1 1 12.5,7 Z M1.5,7 H12.5 M7,1.5 C4.5,4 4.5,10 7,12.5 M7,1.5 C9.5,4 9.5,10 7,12.5"),
@@ -127,6 +128,7 @@ public static class EntryMenu
             menu.Items.Add(Item("Expand all inside", "expand", () => vm.SetExpanded(e.Id, true)));
             menu.Items.Add(Item("Collapse all inside", "collapse", () => vm.SetExpanded(e.Id, false)));
             if (vm.OxidizedActive) menu.Items.Add(Item("Download config backups…", null, () => _ = vm.DownloadFolderConfigsAsync(e)));
+            menu.Items.Add(Item("Scan network into this folder…", "scan", () => vm.NetworkScanDialog?.Invoke(e.Id)));
             menu.Items.Add(new Separator());
         }
 
@@ -322,6 +324,7 @@ public static class EntryMenu
         menu.Items.Add(Item("Collapse all", "collapse", () => vm.SetExpanded(null, false)));
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("Import…", "import", import));
+        menu.Items.Add(Item("Scan network…", "scan", () => vm.NetworkScanDialog?.Invoke(null)));
         menu.Items.Add(Item("Refresh", "refresh", () => _ = vm.RefreshAsync(), "F5"));
     }
 
