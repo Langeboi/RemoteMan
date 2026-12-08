@@ -94,6 +94,51 @@ public sealed class GatewayTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_network_scan_runs_through_the_sites_connector()
+    {
+        var ssh = new TcpListener(IPAddress.Loopback, 0);
+        ssh.Start();
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                TcpClient c;
+                try { c = await ssh.AcceptTcpClientAsync(); } catch { return; }
+                _ = Task.Run(async () => { using (c) { try { await c.GetStream().WriteAsync("SSH-2.0-ROSSSH\r\n"u8.ToArray()); await Task.Delay(1000); } catch { } } });
+            }
+        });
+        var closed = new TcpListener(IPAddress.Loopback, 0);
+        closed.Start();
+        var closedPort = ((IPEndPoint)closed.LocalEndpoint).Port;
+        closed.Stop();
+        try
+        {
+            using var client = Client();
+            var scanner = new RemoteMan.Core.Discovery.NetworkScanner
+            {
+                DialerFor = site => (host, port, ct) => GatewayTunnelStream.OpenAsync(client, site!, host, port, ct),
+            };
+            var job = new RemoteMan.Core.Discovery.ScanJob
+            {
+                Targets = [new("127.0.0.1", "lab")],
+                Services =
+                [
+                    new("ssh", "SSH", ((IPEndPoint)ssh.LocalEndpoint).Port, RemoteMan.Core.Model.EntryKind.Ssh, RemoteMan.Core.Discovery.ProbeKind.Ssh, true),
+                    new("rdp", "RDP", closedPort, RemoteMan.Core.Model.EntryKind.Rdp, RemoteMan.Core.Discovery.ProbeKind.Rdp, true),
+                ],
+            };
+            var found = new List<RemoteMan.Core.Discovery.ScanHost>();
+            await scanner.RunAsync(job, h => { lock (found) found.Add(h); }, null, CancellationToken.None);
+            var host = Assert.Single(found);
+            Assert.Equal("lab", host.Site);
+            var f = Assert.Single(host.Services);
+            Assert.True(f.Confirmed);
+            Assert.Equal("mikrotik", host.Vendor);
+        }
+        finally { ssh.Stop(); }
+    }
+
+    [Fact]
     public async Task An_offered_tunnel_carries_the_first_connection()
     {
         using var client = Client();
