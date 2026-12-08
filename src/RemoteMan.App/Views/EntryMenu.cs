@@ -126,6 +126,7 @@ public static class EntryMenu
             menu.Items.Add(PasteItem(vm, e.Id));
             menu.Items.Add(Item("Expand all inside", "expand", () => vm.SetExpanded(e.Id, true)));
             menu.Items.Add(Item("Collapse all inside", "collapse", () => vm.SetExpanded(e.Id, false)));
+            if (vm.OxidizedActive) menu.Items.Add(Item("Download config backups…", null, () => _ = vm.DownloadFolderConfigsAsync(e)));
             menu.Items.Add(new Separator());
         }
 

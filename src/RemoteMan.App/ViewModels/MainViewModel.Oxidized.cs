@@ -208,6 +208,90 @@ public sealed partial class MainViewModel
         await OpenOxidizedPageAsync(OxidizedClient.NodePageUrl(OxidizedCfg.Url, m.Node));
     }
 
+    private bool _downloadingConfigs;
+
+    /// <summary>Dashboard / More: every device's latest config from Oxidized in one zip.</summary>
+    [RelayCommand]
+    private Task DownloadAllConfigsAsync() => DownloadConfigsAsync(null, "oxidized-configs");
+
+    /// <summary>Folder menu: the latest config of each device in the folder (and its subfolders) that matches an Oxidized device.</summary>
+    public Task DownloadFolderConfigsAsync(Entry folder)
+    {
+        if (_oxSnapshot is not { } snap || _store is null) return DownloadConfigsAsync(null, "oxidized-configs");
+        var inside = _store.Entries.Where(e => e.IsConnectable && IsInsideFolder(e, folder.Id)).ToList();
+        var nodes = inside.Select(e => snap.Matcher.Match(_store.Effective(e))?.Node).OfType<OxidizedNode>()
+            .DistinctBy(n => n.FullName, StringComparer.OrdinalIgnoreCase).ToList();
+        if (nodes.Count == 0) { Message = $"No device in {folder.Name} matches an Oxidized device"; return Task.CompletedTask; }
+        return DownloadConfigsAsync(nodes, $"{OxidizedArchive.SafeName(folder.Name)}-configs");
+    }
+
+    private bool IsInsideFolder(Entry e, Guid folderId)
+    {
+        var at = e;
+        for (var hops = 0; hops < 64 && at.ParentId is { } pid; hops++)
+        {
+            if (pid == folderId) return true;
+            if (_store?.Get(pid) is not { } parent) return false;
+            at = parent;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Asks where to save, then fetches each device's latest config through the same connection as the rest of the
+    /// Oxidized integration (directly, the jump host or the gateway) and writes them to one zip. Written to a
+    /// temporary file first, so a cancelled or failed download never leaves half a zip behind.
+    /// </summary>
+    private async Task DownloadConfigsAsync(IReadOnlyList<OxidizedNode>? nodes, string fileStem)
+    {
+        if (_downloadingConfigs) { Message = "Already downloading configs…"; return; }
+        if (!OxidizedActive) { Message = "Set up Oxidized first (More, Oxidized settings)"; return; }
+        if (nodes is null && _oxSnapshot is null)
+        {
+            Message = "Asking Oxidized for its devices…";
+            await RefreshOxidizedAsync(_oxCts?.Token ?? default);
+        }
+        nodes ??= _oxSnapshot?.Nodes.OrderBy(n => n.FullName, StringComparer.OrdinalIgnoreCase).ToList();
+        if (nodes is null) { Message = OxidizedStatusText; return; }
+        if (nodes.Count == 0) { Message = "Oxidized has no devices to download"; return; }
+
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = $"Save {nodes.Count} config backup{(nodes.Count == 1 ? "" : "s")}",
+            FileName = $"{fileStem}-{DateTime.Now:yyyy-MM-dd}.zip",
+            Filter = "Zip archive|*.zip",
+            DefaultExt = ".zip",
+        };
+        if (dlg.ShowDialog(System.Windows.Application.Current?.MainWindow) != true) return;
+        var path = dlg.FileName;
+        var temp = path + ".part";
+
+        _downloadingConfigs = true;
+        var total = nodes.Count;
+        var progress = new Progress<int>(n => Message = $"Downloading configs from Oxidized… {n} of {total}");
+        Message = $"Downloading configs from Oxidized… 0 of {total}";
+        try
+        {
+            using var client = await ConnectOxidizedAsync();
+            OxidizedArchiveResult result;
+            await using (var file = new System.IO.FileStream(temp, System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.None))
+                result = await OxidizedArchive.WriteAsync(file, nodes, (n, ct) => client.GetLatestAsync(n, ct), progress);
+            System.IO.File.Move(temp, path, overwrite: true);
+            var name = System.IO.Path.GetFileName(path);
+            Message = result.Failed.Count == 0
+                ? $"Saved {result.Saved} config{(result.Saved == 1 ? "" : "s")} to {name}"
+                : $"Saved {result.Saved} config{(result.Saved == 1 ? "" : "s")} to {name}; {result.Failed.Count} had none (listed in MISSING.txt)";
+            try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true }); }
+            catch (Exception) { /* the message says where it went */ }
+        }
+        catch (Exception ex)
+        {
+            try { System.IO.File.Delete(temp); } catch (Exception) { }
+            Message = $"Download of configs failed: {ex.Message}";
+        }
+        finally { _downloadingConfigs = false; }
+    }
+
     /// <summary>
     /// Opens a page of the Oxidized web UI. On the local network (Oxidized answers directly) it opens in the
     /// default browser as before. When it doesn't answer and a gateway is set up, it opens in a built-in browser

@@ -22,6 +22,7 @@ public sealed partial class MainViewModel
             OpenZabbixAction = OpenZabbixHome,
             OpenBackupAction = OpenDashboardBackup,
             OpenOxidizedAction = OpenOxidizedHome,
+            DownloadBackupsAction = () => _ = DownloadAllConfigsAsync(),
             RefreshBackupsAction = () => _ = RefreshOxidizedAsync(_oxCts?.Token ?? default),
         };
         foreach (var (key, _) in d.Widgets) d.SetShown(key, !_settings.DashboardHidden.Contains(key));
