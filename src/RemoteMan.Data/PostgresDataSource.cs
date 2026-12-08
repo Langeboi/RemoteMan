@@ -18,7 +18,16 @@ public sealed class PostgresDataSource : SqlDataSource
     public PostgresDataSource(string connectionString, int pollMs = 5000) : base(connectionString, pollMs)
     {
         _effective = connectionString;
+        _configured = connectionString;
     }
+
+    private readonly string _configured;
+
+    /// <summary>
+    /// The configured addresses are local gateway forwarders (set by DataSourceFactory when it routes the source): the
+    /// real addresses the servers report about each other may not be reachable from here, and a connection takes longer.
+    /// </summary>
+    public bool ViaGateway { get; set; }
 
     public override string DisplayName => $"PostgreSQL ({new NpgsqlConnectionStringBuilder(_effective).Host})";
     public override DataSourceKind Kind => DataSourceKind.PostgreSql;
@@ -28,59 +37,205 @@ public sealed class PostgresDataSource : SqlDataSource
 
     private string? _connectionString;
 
-    // The connection string in use: the configured one, or that plus the primary's address when the configured
-    // server turned out to be the standby of a remoteman-db pair (see FindPrimaryAsync).
+    // The connection string in use: the configured one with the current primary first, plus the other server of a
+    // remoteman-db pair when only one was configured (see FollowPrimaryAsync).
     private volatile string _effective;
 
     /// <summary>The server we are on is a standby (a read-only replica), and no primary could be reached.</summary>
     public bool OnStandby { get; private set; }
 
+    /// <summary>
+    /// Why the source is on the standby, for the status bar: the primary doesn't answer (it is down, or a failover is
+    /// under way), or the source only knows the standby.
+    /// </summary>
+    public string StandbyNote => HostEntries(new NpgsqlConnectionStringBuilder(_effective)).Count > 1
+        ? "primary not answering: read-only on the standby until it is back or the standby takes over"
+        : "standby copy, read-only: add the primary server to the data source to make changes";
+
     protected override string ReadOnlyMessage => OnStandby
-        ? $"{new NpgsqlConnectionStringBuilder(_effective).Host} is the standby copy of the database, which can only be read. " +
-          "Add the primary server to the data source (Host=primary,standby) to make changes."
+        ? HostEntries(new NpgsqlConnectionStringBuilder(_effective)).Count > 1
+            ? "The primary database server doesn't answer right now, so RemoteMan is on the standby copy, which can only be read. " +
+              "Saving works again as soon as the primary is back or the standby has taken over (with automatic failover, within a minute)."
+            : $"{new NpgsqlConnectionStringBuilder(_effective).Host} is the standby copy of the database, which can only be read. " +
+              "Add the primary server to the data source (Host=primary,standby) to make changes."
         : base.ReadOnlyMessage;
 
     public override async Task InitializeAsync(CancellationToken ct = default)
     {
-        await FindPrimaryAsync(ct);
+        await FollowPrimaryAsync(ct, force: true);
         await base.InitializeAsync(ct);
     }
 
     protected override async Task<bool> TryBecomeWritableAsync(CancellationToken ct)
     {
-        if (!OnStandby) return false;
-        await FindPrimaryAsync(ct);
-        return !OnStandby;
+        if (!OnStandby && !ReadOnlyBecauseOfServer) return false;
+        ClearPool();
+        return await FollowPrimaryAsync(ct, force: true);
     }
 
-    /// <summary>
-    /// A data source given only one server of a primary + standby pair works whichever one that is: on the standby
-    /// (the only address typed in, or the old primary after a failover) every CREATE, INSERT and UPDATE fails with
-    /// "read-only transaction", which used to take the whole data source offline. Here the standby is asked where
-    /// its primary is (remoteman_admin.primary_address(), from remoteman-db.sh); when that server answers as primary,
-    /// it is added and the connection targets the primary from then on, like a two-host connection string does.
-    /// When there is no answer (an older server script, or the primary unreachable from this PC), the source stays
-    /// on the standby and works read-only instead of offline.
-    /// </summary>
-    private async Task FindPrimaryAsync(CancellationToken ct)
+    protected override async Task RecoverAsync(CancellationToken ct)
     {
-        await using var c = (NpgsqlConnection)await OpenAsync(ct);
-        if (!await InRecoveryAsync(c, ct)) { OnStandby = false; return; }
-        OnStandby = true;
-        if (await PrimaryAddressAsync(c, ct) is not { } primary) return;
-        if (WithPrimary(_effective, primary.Host, primary.Port) is not { } candidate) return;
+        ClearPool();
+        await FollowPrimaryAsync(ct);
+    }
+
+    private readonly SemaphoreSlim _followGate = new(1, 1);
+    private long _lastFollow;
+
+    /// <summary>
+    /// Points the connection at the server that takes writes right now, and says whether there is one.
+    /// <para>
+    /// Every server the source knows is asked at once (a dead one costs its connect timeout in parallel, not in
+    /// front of the others), and the primary moves to the front of the host list. Npgsql tries hosts in order, so
+    /// from then on every new connection goes straight to the primary instead of first waiting out a server that
+    /// is down. That is what makes a failover quick for RemoteMan: as soon as the standby has taken over, the next
+    /// attempt finds it, without waiting for Npgsql's cached "that one is a standby" to expire.
+    /// </para>
+    /// <para>
+    /// A remoteman-db server also names the other server of its pair (remoteman_admin.pair_status()): a standby its
+    /// primary, a primary its standby. A source given only one address adds the other, so it still finds the
+    /// database after that one server dies. If two servers ever answer as primary, the newer timeline wins: that is
+    /// the one that took over, and the other is about to step down.
+    /// </para>
+    /// <para>
+    /// When no primary answers but a standby does, the source works read-only on the standby (rather than offline)
+    /// and looks for a primary again every few seconds. When nothing answers, the connection is left as it is.
+    /// </para>
+    /// </summary>
+    public async Task<bool> FollowPrimaryAsync(CancellationToken ct, bool force = false)
+    {
+        // One check at a time; callers that pile up during an outage share the result of the one running.
+        if (!await _followGate.WaitAsync(0, ct))
+        {
+            await _followGate.WaitAsync(ct);
+            _followGate.Release();
+            return !OnStandby;
+        }
         try
         {
-            var test = new NpgsqlConnectionStringBuilder(WithAppName(candidate)) { Pooling = false };
-            await using var pc = new NpgsqlConnection(test.ConnectionString);
-            await pc.OpenAsync(ct);
-            if (await InRecoveryAsync(pc, ct)) return;
+            var now = Environment.TickCount64;
+            if (!force && now - Interlocked.Read(ref _lastFollow) < 1000) return !OnStandby;
+            await FollowCoreAsync(ct);
+            Interlocked.Exchange(ref _lastFollow, Environment.TickCount64);
+            return !OnStandby;
         }
-        catch (Exception ex) when (ex is NpgsqlException or TimeoutException or System.Net.Sockets.SocketException) { return; }
-        _effective = candidate;
-        _connectionString = null;
-        OnStandby = false;
+        finally { _followGate.Release(); }
     }
+
+    /// <summary>What one server said about itself.</summary>
+    public sealed record ServerState(string Entry, bool InRecovery, int Timeline, string? PeerHost, int PeerPort);
+
+    private async Task FollowCoreAsync(CancellationToken ct)
+    {
+        NpgsqlConnectionStringBuilder b;
+        try { b = new NpgsqlConnectionStringBuilder(_effective); } catch (ArgumentException) { return; }
+        var hosts = HostEntries(b);
+        if (hosts.Count == 0 || hosts.Any(h => h.StartsWith('/'))) return;   // Unix sockets: nothing to choose
+        // Direct: a server on the LAN answers in milliseconds, so a few seconds is plenty. Through a gateway
+        // forwarder (127.0.0.1) the connection is a tunnel first, which gets the source's own, longer timeout.
+        var timeout = ViaGateway ? Math.Max(b.Timeout, 5) : Math.Clamp(b.Timeout, 2, 4);
+
+        var states = await ProbeAllAsync(b, hosts, timeout, ct);
+        if (states.Count == 0) return;   // nothing answers: the feed shows offline and keeps trying
+
+        // Servers the pair names that this source doesn't know yet. Not through a gateway: there the configured
+        // addresses are local forwarders, and the real addresses the servers report may not be reachable directly.
+        var learned = new List<string>();
+        if (!ViaGateway)
+        {
+            foreach (var st in states)
+            {
+                if (st.PeerHost is not { Length: > 0 } ph || ph.StartsWith('/')) continue;
+                var entry = Entry(ph, st.PeerPort > 0 ? st.PeerPort : b.Port);
+                if (!Contains(hosts, entry) && !Contains(learned, entry)) learned.Add(entry);
+            }
+        }
+        var primary = PickPrimary(states, hosts);
+        if (primary is null && learned.Count > 0)
+        {
+            states.AddRange(await ProbeAllAsync(b, learned, timeout, ct));
+            primary = PickPrimary(states, hosts.Concat(learned).ToList());
+        }
+
+        var all = hosts.Concat(learned).ToList();
+        var first = primary ?? states.Where(s => s.InRecovery).Select(s => s.Entry).FirstOrDefault(e => all.Contains(e)) ?? all[0];
+        var order = new List<string> { first };
+        order.AddRange(all.Where(h => h != first));
+
+        var nb = new NpgsqlConnectionStringBuilder(_effective);
+        if (order.Count > 1 || hosts.Count > 1)
+        {
+            nb.Host = string.Join(",", order);
+            // On the primary: only ever the primary. Without one: whichever answers, read-only on the standby.
+            nb.TargetSessionAttributes = primary is not null ? "primary" : "any";
+            if (!_configured.Contains("Timeout", StringComparison.OrdinalIgnoreCase) && nb.Timeout > 5) nb.Timeout = 5;
+        }
+        OnStandby = primary is null && states.Any(s => s.InRecovery);
+        var cs = nb.ConnectionString;
+        if (cs == _effective) return;
+        var old = _connectionString;
+        _effective = cs;
+        _connectionString = WithAppName(cs);
+        if (old is not null) { try { NpgsqlConnection.ClearPool(new NpgsqlConnection(old)); } catch { } }
+    }
+
+    /// <summary>The primary to use: answers as primary; if several do, the newest timeline, then the configured order.</summary>
+    public static string? PickPrimary(IEnumerable<ServerState> states, IReadOnlyList<string> order) =>
+        states.Where(s => !s.InRecovery)
+            .OrderByDescending(s => s.Timeline)
+            .ThenBy(s => order.IndexOf(s.Entry) is var i && i < 0 ? int.MaxValue : i)
+            .Select(s => s.Entry).FirstOrDefault();
+
+    private async Task<List<ServerState>> ProbeAllAsync(NpgsqlConnectionStringBuilder b, IReadOnlyList<string> hosts, int timeout, CancellationToken ct)
+    {
+        var tasks = hosts.Select(h => ProbeAsync(b, h, timeout, ct)).ToList();
+        var all = Task.WhenAll(tasks);
+        // Once a primary has answered, give the others a moment (a second primary would be news), not their full timeout.
+        var primaryAnswered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        foreach (var t in tasks) _ = t.ContinueWith(r => { if (r.IsCompletedSuccessfully && r.Result is { InRecovery: false }) primaryAnswered.TrySetResult(); }, TaskScheduler.Default);
+        var settle = primaryAnswered.Task.ContinueWith(_ => Task.Delay(300, ct), TaskScheduler.Default).Unwrap();
+        await Task.WhenAny(all, settle);
+        ct.ThrowIfCancellationRequested();
+        return tasks.Where(t => t.IsCompletedSuccessfully && t.Result is not null).Select(t => t.Result!).ToList();
+    }
+
+    private static async Task<ServerState?> ProbeAsync(NpgsqlConnectionStringBuilder b, string entry, int timeout, CancellationToken ct)
+    {
+        try
+        {
+            var pb = new NpgsqlConnectionStringBuilder(b.ConnectionString)
+            {
+                Host = entry, Pooling = false, Timeout = timeout, CommandTimeout = timeout + 2, TargetSessionAttributes = null,
+            };
+            if (string.IsNullOrEmpty(pb.ApplicationName)) pb.ApplicationName = "RemoteMan";
+            await using var c = new NpgsqlConnection(pb.ConnectionString);
+            await c.OpenAsync(ct);
+            try
+            {
+                await using var cmd = new NpgsqlCommand("SELECT in_recovery, timeline, peer_host, peer_port FROM remoteman_admin.pair_status()", c);
+                await using var r = await cmd.ExecuteReaderAsync(ct);
+                if (await r.ReadAsync(ct))
+                    return new ServerState(entry, r.GetBoolean(0), r.IsDBNull(1) ? 0 : r.GetInt32(1),
+                        r.IsDBNull(2) ? null : r.GetString(2), r.IsDBNull(3) ? 0 : r.GetInt32(3));
+            }
+            catch (PostgresException) { /* plain PostgreSQL, or a remoteman-db.sh from before pair_status */ }
+            var standby = await InRecoveryAsync(c, ct);
+            var primary = standby ? await PrimaryAddressAsync(c, ct) : null;
+            return new ServerState(entry, standby, 0, primary?.Host, primary?.Port ?? 0);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>The servers of a connection string as "host:port", in order.</summary>
+    public static List<string> HostEntries(NpgsqlConnectionStringBuilder b) =>
+        (b.Host ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(h => h.StartsWith('/') ? h : HasPort(h) ? h : Entry(h, b.Port)).ToList();
+
+    private static bool HasPort(string h) => h.Contains(':') && !h.StartsWith('[') && h.Count(ch => ch == ':') == 1 || h.Contains("]:");
+    private static string Entry(string host, int port) => host.Contains(':') && !host.StartsWith('[') ? $"[{host}]:{port}" : $"{host}:{port}";
+    private static bool Contains(IEnumerable<string> list, string entry) =>
+        list.Any(h => string.Equals(h, entry, StringComparison.OrdinalIgnoreCase));
 
     private static async Task<bool> InRecoveryAsync(NpgsqlConnection c, CancellationToken ct)
     {
@@ -148,6 +303,8 @@ public sealed class PostgresDataSource : SqlDataSource
     // stay online) rather than as a broken connection.
     protected override bool IsPermissionDenied(DbException ex) =>
         ex is PostgresException { SqlState: PostgresErrorCodes.InsufficientPrivilege or PostgresErrorCodes.ReadOnlySqlTransaction };
+    protected override bool IsServerReadOnly(DbException ex) =>
+        ex is PostgresException { SqlState: PostgresErrorCodes.ReadOnlySqlTransaction };
 
     protected override string? ServerNowSql => "SELECT CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000 AS BIGINT)";
     protected override string NextCounterSql(int id) => $"UPDATE remoteman_meta SET rev = rev + 1 WHERE id = {id} RETURNING rev";
@@ -194,7 +351,10 @@ public sealed class PostgresDataSource : SqlDataSource
             // notifications anyway: on one, the change feed's poll keeps the list current instead.
             if (OnStandby)
             {
-                try { await Task.Delay(15_000, ct); } catch (OperationCanceledException) { return; }
+                // Look for a primary again now and then: the old one back, or the standby taking over.
+                try { await Task.Delay(10_000, ct); await FollowPrimaryAsync(ct); }
+                catch (OperationCanceledException) { return; }
+                catch (Exception) { }
                 continue;
             }
             try
@@ -226,7 +386,9 @@ public sealed class PostgresDataSource : SqlDataSource
             catch (OperationCanceledException) { return; }
             catch (Exception)
             {
-                // The listening connection dropped: reconnect at once, and only show offline when that fails too.
+                // The listening connection dropped: reconnect at once (to the new primary, if this was a failover),
+                // and only show offline when that fails too.
+                try { await RecoverAsync(ct); } catch (OperationCanceledException) { return; } catch (Exception) { }
                 if (++failures == 1) continue;
                 SetConnected(false);
                 try { await Task.Delay(2000, ct); } catch (OperationCanceledException) { return; }

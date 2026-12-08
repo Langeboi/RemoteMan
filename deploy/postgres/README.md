@@ -16,7 +16,7 @@ Copy `remoteman-db.sh` to both servers.
 **Server 1**
 
 ```bash
-sudo bash remoteman-db.sh first --peer 10.0.0.12        # IP of server 2
+sudo bash remoteman-db.sh first --peer 10.0.0.12 --auto-failover       # IP of server 2
 ```
 
 It installs PostgreSQL 17, creates the `remoteman` database and login, and prints two things: the
@@ -42,9 +42,11 @@ Both servers get a `remoteman-db` command:
 
 | Command | What it does |
 | --- | --- |
-| `remoteman-db status` | Which server is primary, and how far behind the standby is |
+| `remoteman-db status` | Which server is primary, how far behind the standby is, and whether automatic failover is ready |
+| `sudo remoteman-db failover on` / `off` | Automatic failover on this server (turn it on on both) |
 | `sudo remoteman-db promote` | Make the standby the primary (manual failover) |
-| `sudo remoteman-db rejoin` | Turn this server into the standby of the other one |
+| `sudo remoteman-db rejoin` | Turn this server into the standby of the other one (`--full` copies everything) |
+| `sudo remoteman-db unfence` | Let a primary that set itself aside take writes again (see below) |
 | `remoteman-db conn` | The connection string for RemoteMan (without the password) |
 | `sudo remoteman-db user …` | Personal logins, see below |
 
@@ -115,21 +117,62 @@ It keeps owning the data but can't log in any more; `user passwd remoteman` turn
 `sudo bash remoteman-db.sh update` on each. It updates the `remoteman-db` command and lets the new
 logins through.
 
-**Someone typed only one server's address?** RemoteMan copes: if that server is the standby, it asks it where the
-primary is (needs a `remoteman-db.sh` from December 2026 or later, run with `update` on the primary) and adds it, and if
-the primary can't be reached from that PC it keeps working read-only on the standby instead of showing offline.
-Giving both addresses (`Host=server1:5432,server2:5432;…;Target Session Attributes=primary`) is still best.
+**Someone typed only one server's address?** RemoteMan copes: whichever server it reaches tells it about the other one
+(the standby names its primary, the primary its standby), and RemoteMan adds it, so it still finds the database after a
+failover. If only the standby can be reached from that PC it keeps working read-only instead of showing offline. This
+needs a `remoteman-db.sh` from December 2026 or later, run with `update` on the primary. Giving both addresses
+(`Host=server1:5432,server2:5432;…;Target Session Attributes=primary`) is still best.
 
-## What happens when a server goes down
+## Automatic failover
 
-- **Standby down**: nothing changes for users. When it comes back it catches up by itself.
-- **Primary down**, with `--auto-failover`: after 30 seconds the standby promotes itself, but only if it
-  can still reach the default gateway, so a standby that lost its own network doesn't take over.
-  RemoteMan shows offline for a few seconds and then carries on against the new primary.
-  Without `--auto-failover`, run `sudo remoteman-db promote` on the standby.
-- **Old primary comes back**: before PostgreSQL starts it sees that the other server took over, rewinds
-  itself and starts as the new standby. A watcher also checks every 5 seconds, so two primaries never
-  stay side by side.
+Turn it on on **both** servers (setups from before December 2026 had it on the second one only):
+
+```bash
+sudo bash remoteman-db.sh update        # the new script, on each server
+sudo remoteman-db failover on           # on each server
+remoteman-db status                     # the last line says whether the witness answers
+```
+
+`failover on` uses the server's default gateway as the *witness* and refuses if it doesn't answer ping. Name another
+always-on machine with `--witness 10.0.0.1`, or `--witness 10.0.0.1:53` where ping is blocked (a TCP port is then tried
+instead). `--after 60` waits 60 seconds instead of 30 before a takeover.
+
+Before planned work on the primary (a reboot for updates is fine, it's back within 30 seconds), run
+`sudo remoteman-db failover off` on the standby, and `on` again afterwards.
+
+### What happens when a server goes down
+
+- **Standby down**: saves pause for up to 10 seconds, then carry on without it. When it comes back it catches up by
+  itself and saves wait for it again (see *No lost saves* below).
+- **Primary down** (machine off, crashed, or PostgreSQL stopped): after 30 seconds the standby takes over. RemoteMan
+  works read-only on the standby meanwhile, and saves again within a few seconds of the takeover. Nobody has to do
+  anything. Without automatic failover, run `sudo remoteman-db promote` on the standby.
+- **Old primary comes back**: before PostgreSQL starts it sees that the other server took over, rewinds itself and
+  starts as the new standby. The watcher checks every 5 seconds as well, so two primaries never stay side by side.
+
+### Why two primaries can't both take saves (split-brain)
+
+The standby only takes over when all of these hold:
+
+- the primary's machine doesn't answer at all, or answers with PostgreSQL stopped. If it still answers ping or its
+  port, but its database doesn't, the standby leaves it alone and logs why (that's a firewall or a half-broken link,
+  and the primary may still be serving everyone else);
+- the witness answers, so it isn't the standby that lost the network;
+- it was receiving the primary's changes right up to the moment the primary went away.
+
+And the primary watches itself: when it can reach neither the standby nor the witness for 15 seconds, it has lost the
+network and the standby is about to take over, so it **sets itself aside**: it restarts read-only. Anyone who can
+still reach it can read, but nobody can save there. When the network is back it either rejoins the new primary as its
+standby, or, if the standby never took over, becomes the primary again by itself. `remoteman-db status` shows when a
+server is set aside, and `sudo remoteman-db unfence` ends it by hand.
+
+### No lost saves
+
+While the standby is connected, replication is synchronous: a save only counts once the standby has it too, so a
+takeover never loses a save that RemoteMan was told succeeded. When the standby goes away (and the primary still has
+the network), the primary stops waiting for it after a few seconds, so saves never hang on a dead standby.
+
+The log of every decision: `journalctl -t remoteman-db`.
 
 ## Notes
 
@@ -139,9 +182,13 @@ Giving both addresses (`Host=server1:5432,server2:5432;…;Target Session Attrib
   An active `ufw` is opened automatically.
 - Settings live in `/etc/postgresql/<version>/main/conf.d/remoteman.conf` and `/etc/remoteman-db.conf`
   (root only; it holds the replication password).
-- Two servers can't tell "the other one is dead" from "the link between us is down" with certainty.
-  The gateway check covers the common case. For a third opinion, pass `--witness <IP>` of another
-  always-on machine on server 2.
+- Two servers can't tell "the other one is dead" from "the link between us is down" with certainty. The witness and
+  the checks above cover what happens in a homelab: a server or its network going away. The one case they can't
+  settle is both servers reaching the witness but not each other at all, not even by ping (a firewall rule that
+  cuts just those two off from each other). If only port 5432 is blocked between them, the standby sees the primary
+  still answers ping and stays a standby.
+- Both servers use the same PostgreSQL port (the script's default); RemoteMan assumes so when it learns the second
+  server's address from the first.
 
 ## Shared sessions across networks (relay)
 

@@ -9,8 +9,10 @@
 #   Server 2:  sudo bash remoteman-db.sh second --primary <IP of server 1> --join <key> [--auto-failover]
 #
 # Afterwards, on either server:
-#   remoteman-db status      who is primary, replication lag
+#   remoteman-db status      who is primary, replication lag, whether automatic failover is ready
+#   remoteman-db failover on|off   automatic failover (run on both servers; on = either one takes over)
 #   remoteman-db promote     make this standby the primary (manual failover)
+#   remoteman-db unfence     start a primary that set itself aside after losing the network (see watch)
 #   remoteman-db rejoin      turn this server back into a standby of the other one
 #   remoteman-db conn        the connection string to paste into RemoteMan
 #   remoteman-db user ...    personal logins: add, list, passwd, remove (or RemoteMan: Data sources > Users)
@@ -30,11 +32,14 @@ HELPER=/usr/local/sbin/remoteman-db
 SLOT=remoteman_standby
 REPL_USER=remoteman_repl
 FAILOVER_SECONDS="${FAILOVER_SECONDS:-30}"
+STATE_DIR=/var/lib/remoteman-db
 
 say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31mxx\033[0m %s\n' "$*" >&2; exit 1; }
 
+# To the system log (journalctl -t remoteman-db), or stderr where there is none.
+log_event() { if [[ -S /dev/log ]]; then logger -t remoteman-db -- "$*"; else echo "$(date '+%F %T') $*" >&2; fi; }
 need_root() { [[ $EUID -eq 0 ]] || die "Run as root (sudo bash $0 $*)."; }
 
 load_conf() {
@@ -57,6 +62,40 @@ peer_role()  {  # primary | standby | down
 }
 timeline_local() { local_sql 'SELECT timeline_id FROM pg_control_checkpoint()'; }
 timeline_peer()  { peer_sql 'SELECT timeline_id FROM pg_control_checkpoint()'; }
+# How the other server's machine looks when its database doesn't answer:
+#   refused  the machine is up but nothing listens on the port (PostgreSQL stopped or crashed)
+#   gone     no answer at all, not even to ping (machine off, or no network)
+#   alive    the port or ping answers, yet the database doesn't: a firewall, a hang, or a half-broken link
+peer_reach() {
+    local err
+    err="$(timeout 3 bash -c "exec 3<>/dev/tcp/$PEER_HOST/$PEER_PORT" 2>&1)" && { echo alive; return; }
+    if [[ "$err" == *refused* ]]; then echo refused; return; fi
+    if ping -c1 -W2 "$PEER_HOST" >/dev/null 2>&1; then echo alive; else echo gone; fi
+}
+# The witness (default: this server's gateway) answers: "host" is pinged, "host:port" is a TCP connect.
+witness_ok() {
+    [[ -z "${WITNESS:-}" || "$WITNESS" == off ]] && return 0
+    if [[ "$WITNESS" == *:* ]]; then
+        timeout 3 bash -c "exec 3<>/dev/tcp/${WITNESS%:*}/${WITNESS##*:}" >/dev/null 2>&1
+    else
+        ping -c1 -W2 "$WITNESS" >/dev/null 2>&1
+    fi
+}
+default_witness() { ip route show default 2>/dev/null | awk '{print $3; exit}'; }
+# Marks a primary that set itself aside after losing the network (see watch). Survives a reboot.
+fence_file() { echo "$STATE_DIR/fenced-$PG_VERSION-$CLUSTER"; }
+is_fenced() { [[ -f "$(fence_file)" ]]; }
+# Synchronous replication: a save counts once the standby has it too, so a failover can't lose saves that
+# RemoteMan was told succeeded. Only while the standby streams; the watcher turns it off when the standby is gone.
+sync_standby() {  # on | off
+    local want=""; [[ "$1" == on ]] && want='*'
+    [[ "$(local_sql 'SHOW synchronous_standby_names' 2>/dev/null)" == "$want" ]] && return 0
+    local_sql "ALTER SYSTEM SET synchronous_standby_names = '$want'" >/dev/null && local_sql "SELECT pg_reload_conf()" >/dev/null
+    log_event "Synchronous replication $1"
+}
+# The slot that keeps the WAL the standby still needs; the primary always has it, whoever is primary.
+ensure_slot() { local_sql "SELECT pg_create_physical_replication_slot('$SLOT') WHERE NOT EXISTS (SELECT FROM pg_replication_slots WHERE slot_name = '$SLOT')" >/dev/null; }
+unfence_mark() { rm -f "$(fence_file)"; }
 rand() { local s; s="$(head -c 600 /dev/urandom | tr -dc 'A-Za-z0-9')"; echo "${s:0:${1:-32}}"; }
 
 # ---------------------------------------------------------------- install
@@ -65,7 +104,7 @@ install_postgres() {
     if dpkg -s "postgresql-$PG_VERSION" >/dev/null 2>&1; then say "PostgreSQL $PG_VERSION is already installed"; return; fi
     say "Installing PostgreSQL $PG_VERSION"
     apt-get update -qq
-    apt-get install -y -qq postgresql-common ca-certificates curl >/dev/null
+    apt-get install -y -qq postgresql-common ca-certificates curl iputils-ping >/dev/null
     # The PostgreSQL project's own repository has every version for every Debian/Ubuntu release,
     # so both servers get exactly the same version whatever release they run.
     if [[ -z "${NO_PGDG:-}" ]] && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null 2>&1 \
@@ -99,6 +138,8 @@ max_slot_wal_keep_size = '1GB'   # a standby that is gone for days can't fill th
 max_wal_size = '256MB'           # small database: keep pg_wal small too
 min_wal_size = '64MB'
 hot_standby = on
+wal_sender_timeout = '10s'       # notice a standby that vanished (power cut) in seconds, not a minute
+wal_receiver_timeout = '15s'
 wal_log_hints = on               # lets the old primary rewind and rejoin after a failover
 password_encryption = 'scram-sha-256'
 primary_conninfo = 'host=$PEER_HOST port=$PEER_PORT user=$REPL_USER application_name=$(hostname -s) passfile=/var/lib/postgresql/.pgpass'
@@ -130,7 +171,7 @@ EOF
 # settings would point this server at itself, so they go (conf.d has the right ones).
 clean_auto_conf() {
     local f; f="$(data_dir)/postgresql.auto.conf"
-    [[ -f "$f" ]] && sed -i '/^primary_conninfo/d;/^primary_slot_name/d' "$f" || true
+    [[ -f "$f" ]] && sed -i '/^primary_conninfo/d;/^primary_slot_name/d;/^synchronous_standby_names/d' "$f" || true
 }
 
 open_firewall() {
@@ -199,9 +240,12 @@ cmd_first() {
             --db) DB_NAME="$2"; shift 2 ;;
             --user) APP_USER="$2"; shift 2 ;;
             --password) APP_PASSWORD="$2"; shift 2 ;;
+            --auto-failover) AUTO_FAILOVER=yes; shift ;;
+            --witness) WITNESS="$2"; shift 2 ;;
             *) die "Unknown option $1" ;;
         esac
     done
+    if [[ "${AUTO_FAILOVER:-no}" == yes && -z "${WITNESS:-}" ]]; then WITNESS="$(default_witness)"; fi
     if [[ -z "$PEER_HOST" ]]; then read -rp "IP address of the second server: " PEER_HOST; fi
     [[ -n "$PEER_HOST" ]] || die "The second server's IP address is needed (--peer)."
     [[ "$DB_NAME$APP_USER" =~ ^[a-z_][a-z0-9_]*$ ]] || die "Database and user names: lowercase letters, digits and _ only."
@@ -245,7 +289,12 @@ cmd_first() {
     echo
     echo "    sudo bash remoteman-db.sh second --primary $me --join $key --auto-failover"
     echo
-    echo "  (Leave out --auto-failover to switch over by hand with 'remoteman-db promote'.)"
+    if [[ "${AUTO_FAILOVER:-no}" == yes ]]; then
+        echo "  (Automatic failover is on here too, so either server can take over from the other.)"
+    else
+        echo "  (Leave out --auto-failover to switch over by hand with 'remoteman-db promote'. With it, also run"
+        echo "   'sudo remoteman-db failover on' here, so this server can take over later too.)"
+    fi
     echo
     echo "  RemoteMan data source (PostgreSQL), connection string:"
     echo
@@ -318,16 +367,65 @@ cmd_status() {
     load_conf
     local role peer
     if ! is_running; then role="stopped"; elif in_recovery; then role="standby"; else role="primary"; fi
+    is_fenced && role="$role (set aside: it lost the network while primary, see 'remoteman-db unfence')"
     peer="$(peer_role)"
     echo "This server ($(hostname -s), PostgreSQL $PG_VERSION): $role"
     echo "Other server ($PEER_HOST):                  $peer"
     if [[ "$role" == primary ]]; then
         local_sql "SELECT '  streaming to ' || client_addr || ', ' || state || ', lag ' || COALESCE(replay_lag::text, '0') FROM pg_stat_replication" | sed '/^$/d'
         [[ "$peer" == primary ]] && warn "Both servers are primary. The one with the older timeline must rejoin: 'remoteman-db rejoin' on it."
-    elif [[ "$role" == standby ]]; then
+    elif [[ "$role" == standby* ]]; then
         local_sql "SELECT '  replaying, last change ' || COALESCE(now() - pg_last_xact_replay_timestamp(), '0'::interval)::text || ' ago'"
+        local_sql "SELECT '  receiving from the primary: ' || COALESCE((SELECT status FROM pg_stat_wal_receiver), 'not connected')"
     fi
-    echo "Automatic failover: ${AUTO_FAILOVER:-no}"
+    if [[ "${AUTO_FAILOVER:-no}" == yes ]]; then
+        local w="${WITNESS:-none}"
+        witness_ok && w="$w (answers)" || w="$w (NOT answering: no automatic takeover until it does)"
+        echo "Automatic failover: on, after ${FAILOVER_SECONDS}s; witness $w"
+    else
+        echo "Automatic failover: off ('sudo remoteman-db failover on' on both servers to turn it on)"
+    fi
+}
+
+# Automatic failover is a setting of each server: turn it on on both, so whichever is the standby can take over,
+# and whichever is the primary sets itself aside when it loses the network (so two primaries can't both take writes).
+cmd_failover() {
+    need_root failover; load_conf
+    local mode="${1:-}"; shift || true
+    case "$mode" in
+        on|off) ;;
+        *) die "Use: remoteman-db failover on [--witness <IP or IP:port>] [--after <seconds>] | off" ;;
+    esac
+    local witness="" after=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --witness) witness="$2"; shift 2 ;;
+            --after) after="$2"; shift 2 ;;
+            *) die "Unknown option $1" ;;
+        esac
+    done
+    if [[ "$mode" == on ]]; then
+        command -v ping >/dev/null || { say "Installing ping"; apt-get install -y -qq iputils-ping >/dev/null; }
+        WITNESS="${witness:-${WITNESS:-$(default_witness)}}"
+        if [[ -n "$after" ]]; then
+            [[ "$after" =~ ^[0-9]+$ ]] && (( after >= 15 && after <= 3600 )) || die "--after takes 15 to 3600 seconds."
+            FAILOVER_SECONDS="$after"
+        fi
+        [[ -n "$WITNESS" ]] || die "No default gateway to use as the witness here. Name one: --witness <IP of an always-on machine>."
+        witness_ok || die "The witness $WITNESS doesn't answer from here. Pick another with --witness <IP> (or <IP:port> where ping is blocked)."
+        AUTO_FAILOVER=yes
+    else
+        AUTO_FAILOVER=no
+        is_running && ! in_recovery && sync_standby off
+    fi
+    write_conf
+    systemctl restart remoteman-db-watch.service 2>/dev/null || true
+    if [[ "$mode" == on ]]; then
+        say "Automatic failover is on here: a standby takes over after ${FAILOVER_SECONDS}s without a primary, while $WITNESS answers."
+        say "Run the same on $PEER_HOST, so it works in both directions."
+    else
+        say "Automatic failover is off here. Switch over by hand with 'sudo remoteman-db promote' on the standby."
+    fi
 }
 
 cmd_promote() {
@@ -336,28 +434,47 @@ cmd_promote() {
     in_recovery || { say "This server is already the primary."; return; }
     [[ "$(peer_role)" == primary ]] && [[ "${1:-}" != --force ]] && die "$PEER_HOST is still the primary. Stop it first, or use 'promote --force' if you know it's gone."
     say "Promoting this server to primary"
+    unfence_mark
     local_sql "SELECT pg_promote(true, 60)" >/dev/null
+    sync_standby off   # no standby streams from this one yet; the watcher turns it on again once one does
     local_sql "CHECKPOINT" >/dev/null
     # A slot for the other server, so it can come back as the standby.
-    local_sql "SELECT pg_create_physical_replication_slot('$SLOT') WHERE NOT EXISTS (SELECT FROM pg_replication_slots WHERE slot_name = '$SLOT')" >/dev/null
-    say "Done. RemoteMan switches over by itself on its next connection."
+    ensure_slot
+    say "Done. RemoteMan switches over by itself within seconds."
 }
 
 cmd_rejoin() {
     need_root rejoin; load_conf
     [[ "$(peer_role)" == primary ]] || die "$PEER_HOST isn't a primary right now, so there's nothing to rejoin."
-    say "Turning this server into the standby of $PEER_HOST"
+    # On the same timeline as the other server, a rewind finds nothing to undo even if both took writes as primary
+    # (two servers promoted at the same moment): then only a full copy makes this server a true copy again.
+    local full=""
+    if [[ "${1:-}" == --full ]] || { is_running && [[ "$(timeline_local 2>/dev/null)" == "$(timeline_peer 2>/dev/null)" ]]; }; then full=yes; fi
+    say "Turning this server into the standby of $PEER_HOST${full:+ (copying the whole database)}"
     cluster stop -m fast 2>/dev/null || true
-    rewind_from_peer
+    rewind_from_peer "$full"
+    unfence_mark
     cluster start
     say "Done."
 }
 
-rewind_from_peer() {
+# A primary that set itself aside (see watch) and should take writes again: only when you know the other server
+# isn't the primary (status shows it as standby or down).
+cmd_unfence() {
+    need_root unfence; load_conf
+    is_fenced || { say "This server isn't set aside."; return; }
+    [[ "$(peer_role)" == primary ]] && die "$PEER_HOST is the primary now. Use 'remoteman-db rejoin' to make this server its standby."
+    unfence_mark
+    if is_running && in_recovery; then local_sql "SELECT pg_promote(true, 60)" >/dev/null; local_sql "CHECKPOINT" >/dev/null
+    elif ! is_running; then rm -f "$(data_dir)/standby.signal"; cluster start; fi
+    say "This server takes writes again."
+}
+
+rewind_from_peer() {  # [full]
     local dd; dd="$(data_dir)"
-    if ! pg "/usr/lib/postgresql/$PG_VERSION/bin/pg_rewind" -D "$dd" \
+    if [[ -n "${1:-}" ]] || ! pg "/usr/lib/postgresql/$PG_VERSION/bin/pg_rewind" -D "$dd" \
             --source-server="host=$PEER_HOST port=$PEER_PORT user=$REPL_USER dbname=postgres" -R --progress >/dev/null 2>&1; then
-        warn "Rewind wasn't possible; copying the whole database from $PEER_HOST instead"
+        [[ -n "${1:-}" ]] || warn "Rewind wasn't possible; copying the whole database from $PEER_HOST instead"
         rm -rf "${dd:?}"/*
         pg pg_basebackup -h "$PEER_HOST" -p "$PEER_PORT" -U "$REPL_USER" -D "$dd" -X stream -S "$SLOT" -c fast -w
     fi
@@ -369,50 +486,150 @@ rewind_from_peer() {
 
 # Runs before PostgreSQL starts (systemd drop-in). This server was a primary, the other one is a
 # primary now on a newer timeline: it took over while this one was down, so rewind first.
+# A primary that set itself aside starts read-only (as a standby) until the watcher sorts out who is primary.
+# When this server was the primary and the other one doesn't answer yet (both coming back after a power cut,
+# or this server's network still coming up), it waits up to 20 s for an answer before starting as primary.
 cmd_pre_start() {
     load_conf
     local dd; dd="$(data_dir)"
+    if is_fenced; then pg touch "$dd/standby.signal"; return 0; fi
     [[ -f "$dd/standby.signal" ]] && return 0
-    [[ "$(peer_role)" == primary ]] || return 0
+    local role i
+    role="$(peer_role)"
+    if [[ "$role" == down && "${AUTO_FAILOVER:-no}" == yes ]]; then
+        for i in 1 2 3 4 5; do sleep 4; role="$(peer_role)"; [[ "$role" != down ]] && break; done
+    fi
+    [[ "$role" == primary ]] || return 0
     local mine theirs
     mine="$(pg "/usr/lib/postgresql/$PG_VERSION/bin/pg_controldata" "$dd" | awk -F: '/Latest checkpoint.s TimeLineID/ {gsub(/ /,"",$2); print $2}')"
     theirs="$(timeline_peer)"
     if [[ -n "$mine" && -n "$theirs" && "$theirs" -gt "$mine" ]]; then
-        logger -t remoteman-db "$PEER_HOST took over while this server was down; rejoining as its standby"
+        log_event "$PEER_HOST took over while this server was down; rejoining as its standby"
         rewind_from_peer
     fi
 }
 
-# Every 5 seconds: a standby with automatic failover promotes itself when the primary has been gone
-# long enough (and the witness still answers, so it isn't just this server that lost the network);
-# a primary that finds the other server is primary on a newer timeline steps down.
+# Every 5 seconds, with automatic failover on:
+#
+# On the standby: take over when the primary has been gone for FAILOVER_SECONDS, but only when all of these hold,
+# so a takeover never leaves two primaries taking writes:
+#   - the primary's machine is really gone (no answer at all), or up with PostgreSQL stopped (port refused).
+#     A machine that still answers on the port or to ping, while its database doesn't, is left alone: that is
+#     a firewall or a half-broken link, and the primary may well still be serving everyone else;
+#   - the witness (default: the gateway) answers, so it isn't this server that lost the network;
+#   - this server was streaming from the primary right before it went, so it has (nearly) everything.
+#
+# On the primary: when neither the standby nor the witness has answered for half of FAILOVER_SECONDS, this server
+# has lost the network and the standby is about to take over. It sets itself aside before that happens: it
+# restarts read-only (as a standby), so nobody who can still reach it writes changes that the new primary
+# won't have. Once it can see the other server again it rejoins it as standby, or, if the other server never
+# took over, becomes the primary again.
+#
+# On either: a primary that finds the other server is primary on a newer timeline steps down.
 cmd_watch() {
     load_conf
-    local gone=0
+    set +e   # a check that fails now and then (the database restarting) must not end the watcher
+    mkdir -p "$STATE_DIR"
+    # Times are wall-clock seconds: one round of checks can take several seconds when the other server is gone.
+    local gone_since=0 isolated_since=0 peer_standby=0 last_stream=0 lost_at=0 witness_seen=0 no_standby_since=0 said=""
+    note() { [[ "$said" == "$1" ]] || { log_event "$1"; said="$1"; }; }
+    local fence_after=$(( FAILOVER_SECONDS / 2 )); (( fence_after < 10 )) && fence_after=10
     while true; do
-        if is_running; then
-            if in_recovery; then
-                if [[ "${AUTO_FAILOVER:-no}" == yes && "$(peer_role)" == down ]]; then
-                    if [[ -z "${WITNESS:-}" ]] || ping -c1 -W2 "$WITNESS" >/dev/null 2>&1; then gone=$((gone + 5)); else gone=0; fi
-                    if (( gone >= FAILOVER_SECONDS )); then
-                        logger -t remoteman-db "$PEER_HOST gone for ${gone}s: promoting this server"
-                        "$HELPER" promote --force || true
-                        gone=0
-                    fi
-                else gone=0; fi
+        sleep 5
+        local auto="${AUTO_FAILOVER:-no}" role now; now=$(date +%s)
+        is_running || continue
+
+        # ---- set aside: wait for the other server to decide who is primary
+        if is_fenced; then
+            role="$(peer_role)"
+            if [[ "$role" == primary ]]; then
+                note "$PEER_HOST took over while this server was set aside: rejoining as its standby"
+                "$HELPER" rejoin || true
+                peer_standby=0
+            elif [[ "$role" == standby ]]; then
+                # Seen as a standby for 20 s in a row: it can see this server again, so it stopped counting towards
+                # a takeover (and any round of checks it had under way has finished). This one carries on as primary.
+                (( peer_standby )) || peer_standby=$now
+                if (( now - peer_standby >= 20 )); then
+                    note "$PEER_HOST is back and still a standby: this server takes writes again"
+                    unfence_mark
+                    local_sql "SELECT pg_promote(true, 60)" >/dev/null 2>&1 || true
+                    local_sql "CHECKPOINT" >/dev/null 2>&1 || true
+                    peer_standby=0; isolated_since=0
+                fi
             else
-                sync_role_settings 2>/dev/null || true
+                peer_standby=0
+                note "Set aside (read-only) until $PEER_HOST answers again, or 'remoteman-db unfence'"
             fi
-            if ! in_recovery && [[ "$(peer_role)" == primary ]]; then
+            continue
+        fi
+
+        if in_recovery; then
+            # ---- standby
+            isolated_since=0
+            [[ "$(local_sql "SELECT status FROM pg_stat_wal_receiver" 2>/dev/null)" == streaming ]] && last_stream=$now
+            if [[ "$auto" != yes ]] || [[ "$(peer_role)" != down ]]; then gone_since=0; lost_at=0; said=""; continue; fi
+            (( lost_at )) || lost_at=$now
+            local reach; reach="$(peer_reach)"
+            if [[ "$reach" == alive ]]; then
+                gone_since=0; note "$PEER_HOST's machine answers but its database doesn't: not taking over (check the firewall, or promote by hand)"
+                continue
+            fi
+            if ! witness_ok; then
+                gone_since=0; note "$PEER_HOST is gone, but so is the witness $WITNESS: this server may be the one cut off, so it doesn't take over"
+                continue
+            fi
+            (( gone_since )) || { gone_since=$now; note "$PEER_HOST is gone ($reach): taking over in ${FAILOVER_SECONDS}s unless it comes back"; }
+            (( $(date +%s) - gone_since >= FAILOVER_SECONDS )) || continue
+            if (( last_stream + 15 < lost_at )); then
+                note "$PEER_HOST is gone, but this server wasn't receiving its changes before that: not taking over on its own (promote by hand if you accept the loss)"
+                continue
+            fi
+            # Last look, right before: the checks above took a while, and the other server may be back by now.
+            if [[ "$(peer_role)" != down ]]; then gone_since=0; continue; fi
+            log_event "$PEER_HOST gone for $(( $(date +%s) - gone_since ))s ($reach): promoting this server"
+            "$HELPER" promote --force || true
+            gone_since=0; said=""
+        else
+            # ---- primary
+            gone_since=0
+            ensure_slot 2>/dev/null || true
+            sync_role_settings 2>/dev/null || true
+            role="$(peer_role)"
+            if [[ "$role" == primary ]]; then
                 local mine theirs
                 mine="$(timeline_local)"; theirs="$(timeline_peer 2>/dev/null || echo 0)"
                 if [[ -n "$theirs" && "$theirs" -gt "$mine" ]]; then
-                    logger -t remoteman-db "$PEER_HOST is primary on a newer timeline: stepping down"
+                    log_event "$PEER_HOST is primary on a newer timeline: stepping down"
                     "$HELPER" rejoin || true
                 fi
+                continue
+            fi
+            if [[ "$auto" != yes ]]; then sync_standby off; continue; fi
+            if [[ "$role" != down ]] && [[ "$(local_sql "SELECT count(*) FROM pg_stat_replication WHERE state = 'streaming'" 2>/dev/null)" =~ ^[1-9] ]]; then
+                no_standby_since=0; sync_standby on
+            else
+                (( no_standby_since )) || no_standby_since=$now
+            fi
+            local wok=no; witness_ok && { wok=yes; witness_seen=1; }
+            # The standby is gone while this server still has the network (or there is no witness to ask): saves
+            # stop waiting for it after 5 s. Without the network, they keep waiting, so nothing is saved here that
+            # the standby won't have if it takes over.
+            if [[ "$wok" == yes || "$witness_seen" == 0 ]]; then
+                isolated_since=0
+                (( no_standby_since && now - no_standby_since >= 5 )) && sync_standby off
+                continue
+            fi
+            if [[ "$role" != down ]]; then isolated_since=0; continue; fi
+            (( isolated_since )) || isolated_since=$now
+            if (( $(date +%s) - isolated_since >= fence_after )); then
+                log_event "Neither $PEER_HOST nor the witness $WITNESS answered for $(( $(date +%s) - isolated_since ))s: setting this server aside (read-only) so it can't take writes the new primary won't have"
+                touch "$(fence_file)"
+                pg touch "$(data_dir)/standby.signal"
+                cluster restart -m fast >/dev/null 2>&1 || true   # pre-start sees the mark and starts it read-only
+                isolated_since=0; peer_standby=0
             fi
         fi
-        sleep 5
     done
 }
 
@@ -607,6 +824,21 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f
     LIMIT 1
 $f$;
 
+-- For RemoteMan following a failover, for any RemoteMan login: is this server a standby, its timeline (the newer
+-- one wins if two servers ever answer as primary), and the other server of the pair. On the primary the other
+-- server is the standby streaming from it, so a client given one address learns the second while all is well
+-- and can still find the database after this server dies.
+CREATE OR REPLACE FUNCTION remoteman_admin.pair_status(OUT in_recovery boolean, OUT timeline int, OUT peer_host text, OUT peer_port int)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
+    SELECT pg_is_in_recovery(),
+        CASE WHEN pg_is_in_recovery() THEN (SELECT c.timeline_id FROM pg_control_checkpoint() c)::int
+             ELSE ('x' || substr(pg_walfile_name(pg_current_wal_lsn()), 1, 8))::bit(32)::int END,
+        CASE WHEN pg_is_in_recovery() THEN (SELECT w.sender_host FROM pg_stat_wal_receiver w WHERE w.sender_host IS NOT NULL LIMIT 1)
+             ELSE (SELECT host(r.client_addr) FROM pg_stat_replication r WHERE r.client_addr IS NOT NULL ORDER BY r.backend_start LIMIT 1) END,
+        CASE WHEN pg_is_in_recovery() THEN (SELECT w.sender_port FROM pg_stat_wal_receiver w WHERE w.sender_host IS NOT NULL LIMIT 1)
+             ELSE inet_server_port() END
+$f$;
+
 CREATE OR REPLACE FUNCTION remoteman_admin.add(p_name text, p_password text, p_access text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $f$
 BEGIN
@@ -713,7 +945,8 @@ BEGIN
 END $d$;
 GRANT EXECUTE ON FUNCTION remoteman_admin.me(), remoteman_admin.list(), remoteman_admin.servers(),
     remoteman_admin.add(text, text, text), remoteman_admin.set_access(text, text), remoteman_admin.set_password(text, text),
-    remoteman_admin.set_enabled(text, boolean), remoteman_admin.remove(text) TO __APP__, __RO__;
+    remoteman_admin.set_enabled(text, boolean), remoteman_admin.remove(text),
+    remoteman_admin.primary_address(), remoteman_admin.pair_status() TO __APP__, __RO__;
 SQL
 }
 
@@ -1046,7 +1279,9 @@ case "${1:-}" in
     second) shift; cmd_second "$@" ;;
     status) cmd_status ;;
     promote) shift; cmd_promote "$@" ;;
-    rejoin) cmd_rejoin ;;
+    failover) shift; cmd_failover "$@" ;;
+    unfence) cmd_unfence ;;
+    rejoin) shift; cmd_rejoin "$@" ;;
     pre-start) cmd_pre_start ;;
     watch) cmd_watch ;;
     conn) cmd_conn ;;
