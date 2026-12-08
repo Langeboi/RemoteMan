@@ -30,6 +30,13 @@ public partial class WebSessionView : UserControl
         if (Uri.TryCreate(vm.Settings.Url, UriKind.Absolute, out var entryUri)) hosts.Add(entryUri.Host);
         foreach (var ep in vm.Entry.Endpoints) hosts.Add(ep.Host);
         var sso = vm.Credential.UseWindowsLogin;
+        // Proxmox: the API sign-in runs while the browser view is being created, not after it.
+        var ticket = vm.Entry.Kind == EntryKind.Proxmox
+            ? RemoteMan.Protocols.Proxmox.ProxmoxConsole.GetTicketAsync(vm.Endpoint, vm.Credential, vm.Settings.IgnoreCertificateErrors)
+            : null;
+        ticket?.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+        // Scripts for every page are registered without waiting on each one; all of them are in before the first page loads.
+        var scripts = new List<Task>();
         var env = vm.ProxyPort is { } proxyPort && vm.GatewaySite is { } gwSite
             ? await WebViewEnvironment.GetProxiedAsync(gwSite, proxyPort, sso ? hosts : null)
             : sso ? await WebViewEnvironment.GetSsoAsync(hosts) : await WebViewEnvironment.GetAsync();
@@ -58,7 +65,7 @@ public partial class WebSessionView : UserControl
             vm.Disposed += (_, _) => WebTheme.Changed -= follow;
         }
         if (vm.Settings.DarkenLightPages && WebTheme.Resolve(vm.Settings.ColorScheme) == WebColorScheme.Dark)
-            await core.AddScriptToExecuteOnDocumentCreatedAsync(WebTheme.DarkenScript);
+            scripts.Add(core.AddScriptToExecuteOnDocumentCreatedAsync(WebTheme.DarkenScript));
         if (vm.Settings.Zoom is > 0 and not 100) Web.ZoomFactor = Math.Clamp(vm.Settings.Zoom, 25, 500) / 100.0;
 
         core.ServerCertificateErrorDetected += (_, a) =>
@@ -94,9 +101,9 @@ public partial class WebSessionView : UserControl
         if (!sso && vm.Settings.AutoFill && vm.Credential.Password is not null)
         {
             var s = vm.Settings;
-            await core.AddScriptToExecuteOnDocumentCreatedAsync(AutoFillScript.Build(vm.Credential.UserName, vm.Credential.Password,
+            scripts.Add(core.AddScriptToExecuteOnDocumentCreatedAsync(AutoFillScript.Build(vm.Credential.UserName, vm.Credential.Password,
                 new AutoLoginOptions(hosts, s.AutoSubmit, Blank(s.UserFieldSelector), Blank(s.PasswordFieldSelector), Blank(s.SubmitSelector),
-                    Totp: s.FillTotp && vm.Credential.TotpSecret is { Length: > 0 })));
+                    Totp: s.FillTotp && vm.Credential.TotpSecret is { Length: > 0 }))));
         }
         // The fill script asks for the two-factor code when it finds the code box; it's made fresh here.
         core.WebMessageReceived += (_, a) =>
@@ -142,7 +149,7 @@ public partial class WebSessionView : UserControl
         // Copy on select: the page reports selections, the host writes the Windows clipboard.
         if (vm.Settings.CopyOnSelect)
         {
-            await core.AddScriptToExecuteOnDocumentCreatedAsync(CopyOnSelectScript);
+            scripts.Add(core.AddScriptToExecuteOnDocumentCreatedAsync(CopyOnSelectScript));
             core.WebMessageReceived += (_, a) =>
             {
                 try { if (a.TryGetWebMessageAsString() is { Length: > 0 } text) Clipboard.SetDataObject(text, true); }
@@ -174,13 +181,12 @@ public partial class WebSessionView : UserControl
         };
 
         // Proxmox console: sign in through the API and hand the ticket to the page as its cookie.
-        if (vm.Entry.Kind == RemoteMan.Core.Model.EntryKind.Proxmox)
+        if (ticket is not null)
         {
             try
             {
                 vm.StatusText = "Signing in to Proxmox…";
-                var ticket = await RemoteMan.Protocols.Proxmox.ProxmoxConsole.GetTicketAsync(vm.Endpoint, vm.Credential, vm.Settings.IgnoreCertificateErrors);
-                var cookie = core.CookieManager.CreateCookie("PVEAuthCookie", Uri.EscapeDataString(ticket), vm.Endpoint.Host, "/");
+                var cookie = core.CookieManager.CreateCookie("PVEAuthCookie", Uri.EscapeDataString(await ticket), vm.Endpoint.Host, "/");
                 cookie.IsSecure = true;
                 core.CookieManager.AddOrUpdateCookie(cookie);
                 vm.StatusText = "";
@@ -192,6 +198,7 @@ public partial class WebSessionView : UserControl
             }
         }
 
+        await Task.WhenAll(scripts);
         Address.Text = vm.Url;
         core.Navigate(vm.Url);
     }

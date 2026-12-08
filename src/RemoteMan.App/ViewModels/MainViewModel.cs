@@ -805,8 +805,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     {
         // Every session opened goes in the local log behind the dashboard's connection charts.
         DashboardCharts.Record(_settings.ConnectLog, new ConnectEvent(DateTimeOffset.Now, s.KindTag));
-        TrySaveSettings();
-        RefreshDashboard();
+        // Saving that log and redrawing the dashboard wait until the new tab is on screen and the UI is idle.
+        if (System.Windows.Application.Current?.Dispatcher is { } ui)
+            ui.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () => { TrySaveSettings(); RefreshDashboard(); });
+        else { TrySaveSettings(); RefreshDashboard(); }
         var mode = s.Entry.OpenIn;
         if (mode == OpenMode.FullScreen && s is RdpSessionViewModel) { s.FullScreen = true; mode = OpenMode.Tab; }
         if (mode != OpenMode.Tab && OpenWindow is { } open)
