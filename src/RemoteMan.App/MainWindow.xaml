@@ -593,12 +593,14 @@
                             Visibility="{Binding IsSplit, Converter={StaticResource BoolVis}}" />
 
                     <Border Margin="1,1,1,0" Background="{StaticResource Depth.Header}" BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1" CornerRadius="{StaticResource TopRadius}">
-                        <ListBox Style="{StaticResource TabStrip}" Tag="{Binding LeftPaneTag}" ItemsSource="{Binding LeftSessions}" SelectedItem="{Binding LeftActive}"
+                        <ListBox x:Name="LeftTabs" Style="{StaticResource TabStrip}" Tag="{Binding LeftPaneTag}"
+                                 PreviewMouseLeftButtonDown="OnTabStripMouseDown" PreviewMouseMove="OnTabStripMouseMove" ItemsSource="{Binding LeftSessions}" SelectedItem="{Binding LeftActive}"
                                  PreviewMouseDown="OnLeftPaneMouseDown" AutomationProperties.Name="Left pane tabs" />
                     </Border>
                     <Border Grid.Column="2" Margin="1,1,1,0" Background="{StaticResource Depth.Header}" BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1" CornerRadius="{StaticResource TopRadius}"
                             Visibility="{Binding IsSplit, Converter={StaticResource BoolVis}}">
-                        <ListBox Style="{StaticResource TabStrip}" Tag="{Binding RightPaneTag}" ItemsSource="{Binding RightSessions}" SelectedItem="{Binding RightActive}"
+                        <ListBox x:Name="RightTabs" Style="{StaticResource TabStrip}" Tag="{Binding RightPaneTag}"
+                                 PreviewMouseLeftButtonDown="OnTabStripMouseDown" PreviewMouseMove="OnTabStripMouseMove" ItemsSource="{Binding RightSessions}" SelectedItem="{Binding RightActive}"
                                  PreviewMouseDown="OnRightPaneMouseDown" AutomationProperties.Name="Right pane tabs" />
                     </Border>
 

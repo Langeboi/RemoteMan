@@ -176,6 +176,32 @@ public sealed partial class MainViewModel
         UpdateShown();
     }
 
+    /// <summary>
+    /// Tab strip drag: puts a tab at <paramref name="index"/> in a pane's strip (index counted before the tab leaves
+    /// its old place), into the other pane too in split view. The pinned Dashboard stays first and the tab stays active,
+    /// so the session never blinks or reconnects.
+    /// </summary>
+    public void MoveTab(SessionViewModel s, int pane, int index)
+    {
+        if (s.IsPinned || !Sessions.Contains(s) || (pane == 1 && !IsSplit)) return;
+        if (s.Pane != pane) MoveSession(s, pane);
+        var list = PaneList(pane);
+        var from = list.IndexOf(s);
+        if (from < 0) return;
+        if (index > from) index--;
+        index = Math.Clamp(Math.Max(index, list.TakeWhile(t => t.IsPinned).Count()), 0, list.Count - 1);
+        if (index != from)
+        {
+            _rearranging = true;
+            list.Move(from, index);
+            SetPaneActive(pane, s);
+            _rearranging = false;
+        }
+        FocusedPane = pane;
+        ActiveSession = s;
+        UpdateShown();
+    }
+
     partial void OnIsSplitChanged(bool value)
     {
         var keep = ActiveSession;
