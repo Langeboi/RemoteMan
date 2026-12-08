@@ -81,7 +81,6 @@ jobs:
             echo "release=$release"
           } >> "$GITHUB_OUTPUT"
 
-jobs:
   release:
     needs: prepare
     if: needs.prepare.outputs.release == 'true'
