@@ -47,10 +47,14 @@ jobs:
           "VERSION=$version" >> $env:GITHUB_ENV
           if ($version.Contains('-')) { "PRERELEASE=--pre" >> $env:GITHUB_ENV } else { "PRERELEASE=" >> $env:GITHUB_ENV }
 
-      - name: Release notes from commits since the previous tag
+      # Hand-written notes in docs/releases/<version>.md win; otherwise the commits since the previous release tag
+      # (v* only: the test-* tags of test builds would leave just the version bump).
+      - name: Release notes
         shell: pwsh
         run: |
-          $previous = git describe --tags --abbrev=0 '${{ github.ref_name }}^' 2>$null
+          $written = "docs/releases/$env:VERSION.md"
+          if (Test-Path $written) { Copy-Item $written release-notes.md; exit 0 }
+          $previous = git describe --tags --abbrev=0 --match 'v*' '${{ github.ref_name }}^' 2>$null
           $range = if ($previous) { "$previous..${{ github.ref_name }}" } else { '${{ github.ref_name }}' }
           $lines = git log $range --no-merges --pretty=format:'- %s'
           "## What's new`n`n$($lines -join "`n")" | Set-Content -Encoding utf8 release-notes.md
