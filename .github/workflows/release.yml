@@ -19,6 +19,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: release
@@ -70,6 +71,11 @@ jobs:
             git tag "$tag" "$GITHUB_SHA"
             git push origin "refs/tags/$tag"
             echo "::notice::Tagged $GITHUB_SHA as $tag."
+            # A tag pushed with GITHUB_TOKEN doesn't start the image workflows the way a hand-pushed tag does,
+            # so start them on the tag here: they publish :<version> and :latest.
+            for wf in server-image.yml gateway-image.yml; do
+              gh workflow run "$wf" --repo "$GITHUB_REPOSITORY" --ref "$tag"
+            done
           fi
 
           if [ "$release" = true ] && [ ! -f "docs/release-notes/$version.md" ]; then
