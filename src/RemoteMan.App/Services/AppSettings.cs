@@ -117,6 +117,20 @@ public sealed class ScannerSettings
     public bool FolderPerRange { get; set; }
     public RemoteMan.Core.Discovery.ScanAddressChoice Address { get; set; }
     public bool HideExisting { get; set; }
+    /// <summary>User names and passwords typed into the scan window, tried after the ticked credentials.</summary>
+    public List<ScanLogin> Logins { get; set; } = new();
+    /// <summary>A typed login that works becomes a credential entry (linked), instead of being typed into each entry.</summary>
+    public bool SaveLoginsAsCredentials { get; set; } = true;
+}
+
+/// <summary>A login typed into the scan window. The password is encrypted for this Windows user (DPAPI).</summary>
+public sealed class ScanLogin
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string UserName { get; set; } = "";
+    public string? Domain { get; set; }
+    public string? ProtectedPassword { get; set; }
+    public bool Selected { get; set; } = true;
 }
 
 public sealed class SavedSubnet
