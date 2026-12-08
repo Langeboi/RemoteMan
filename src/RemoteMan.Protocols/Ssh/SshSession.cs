@@ -44,8 +44,17 @@ public sealed class SshSession : RemoteMan.Protocols.Terminal.ITerminalChannel
     /// through a local forward on the hop before it (ProxyJump), and every hop has its own login,
     /// host key check and fallback hosts.
     /// </summary>
+    public Task ConnectAsync(IReadOnlyList<HostEndpoint> endpoints, IReadOnlyList<SshHop> jumps, ResolvedCredential cred, SshSettings settings,
+        KnownHosts knownHosts, uint cols, uint rows, CancellationToken ct = default) =>
+        ConnectAsync(endpoints, jumps, cred, settings, knownHosts, () => Task.FromResult((cols, rows)), ct);
+
+    /// <summary>
+    /// As above, with the terminal size asked for only once the server has let us in. The slow part (TCP, key
+    /// exchange, login, every jump host) runs while the terminal itself is still loading; the shell opens when both
+    /// are ready, so a new tab doesn't pay for the two one after the other.
+    /// </summary>
     public async Task ConnectAsync(IReadOnlyList<HostEndpoint> endpoints, IReadOnlyList<SshHop> jumps, ResolvedCredential cred, SshSettings settings,
-        KnownHosts knownHosts, uint cols, uint rows, CancellationToken ct = default)
+        KnownHosts knownHosts, Func<Task<(uint Cols, uint Rows)>> size, CancellationToken ct = default)
     {
         SshClient? via = null;
         foreach (var hop in jumps)
@@ -63,6 +72,9 @@ public sealed class SshSession : RemoteMan.Protocols.Terminal.ITerminalChannel
         ConnectedEndpoint = ep;
         _client.ErrorOccurred += (_, e) => Closed?.Invoke(e.Exception);
         NegotiatedSummary = $"{_client.ConnectionInfo.CurrentKeyExchangeAlgorithm} / {_client.ConnectionInfo.CurrentServerEncryption} / {_client.ConnectionInfo.CurrentHostKeyAlgorithm}";
+
+        var (cols, rows) = await size();
+        ct.ThrowIfCancellationRequested();
 
         _shell = _client.CreateShellStream(settings.TerminalType ?? "xterm-256color", cols, rows, 0, 0, 64 * 1024);
         // One decoder for the whole stream, so a character split over two packets still comes out right.
