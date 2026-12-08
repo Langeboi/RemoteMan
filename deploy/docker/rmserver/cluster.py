@@ -75,6 +75,10 @@ class Cluster:
         self.primary_gone_since = None
         self.receiver_bad_since = None
         self.last_rejoin = 0
+        self.last_streaming = 0         # when this standby last received the primary's changes
+        self.isolated_since = None      # primary: since when neither another server nor the witness answers
+        self.no_standby_since = None    # primary: since when no standby streams from it
+        self.witness_seen = False       # the witness has answered at least once (a blocked ping proves nothing)
         self.warned = set()
         self.cert_file = self.key_file = None
         self.backups = Backups(self)
@@ -92,6 +96,8 @@ class Cluster:
     def status(self):
         if self.pg.busy:
             return self.pg.busy
+        if self.fenced():
+            return "set aside (read-only)"
         if self.stepping_down:
             return "handing over"
         if self.phase != "running":
@@ -264,6 +270,9 @@ class Cluster:
 
     def pre_start(self):
         """Before PostgreSQL starts: if another server took over while this one was down, come back as its standby."""
+        if self.fenced() and self.pg.initialized() and not self.pg.is_standby_on_disk():
+            # Set aside before the restart: start read-only until the cluster has sorted out who is primary.
+            open(os.path.join(C.PGDATA, "standby.signal"), "w").close()
         primary = self.find_primary(timeout=3)
         pw = self.repl_password
         if not self.pg.is_standby_on_disk():
@@ -481,6 +490,111 @@ class Cluster:
                 (self.name, self.address, C.PG_PORT, C.ADMIN_PORT), db=C.DB_NAME)
         self.sync_role_settings()
         self.primary_gone_since = None
+        self.guard_writes()
+
+    # ------------------------------------------------------------ split-brain guards
+    FENCE_FILE = os.path.join(C.BASE, "fenced")
+
+    def fenced(self):
+        return os.path.exists(self.FENCE_FILE)
+
+    def _unfence(self):
+        try:
+            os.remove(self.FENCE_FILE)
+        except OSError:
+            pass
+
+    def _set_sync(self, on):
+        """Synchronous replication: a save counts once a standby has it too, so a takeover loses no save that RemoteMan
+        was told succeeded."""
+        want = "ANY 1 (*)" if on else ""
+        if (C.q1("SHOW synchronous_standby_names") or "") == want:
+            return
+        C.q(f"ALTER SYSTEM SET synchronous_standby_names = '{want}'")
+        C.q("SELECT pg_reload_conf()")
+        log.info("Synchronous replication %s", "on" if on else "off")
+
+    def guard_writes(self):
+        """On the primary, every round:
+
+        - While a standby streams, saves wait for it (synchronous replication). When none has streamed for 5 s and this
+          server still has the network, saves stop waiting, so they never hang on a standby that is gone.
+        - When neither another server nor the witness has answered for half of the failover delay, this server has lost
+          the network, and a standby elsewhere is about to take over. It sets itself aside: restarts read-only, so
+          nobody who can still reach it saves changes the new primary won't have. (Until then saves can't complete
+          here anyway: they wait for a standby that can't be reached.)
+        """
+        others = [s for s in self.servers if s["name"] != self.name and s["state"] == "joined"]
+        if self.setting("auto_failover") != "on" or not others:
+            self._set_sync(False)
+            self.isolated_since = None
+            return
+        now = time.time()
+        if (C.q1("SELECT count(*) FROM pg_stat_replication WHERE state = 'streaming'") or 0) > 0:
+            self.no_standby_since = None
+            self._set_sync(True)
+        else:
+            self.no_standby_since = self.no_standby_since or now
+        witness = self.witness()
+        wok = self.witness_ok()
+        if witness and wok:
+            self.witness_seen = True
+        isolated = bool(witness) and self.witness_seen and not wok and not any(p.get("ok") for p in self.peers.values())
+        if not isolated:
+            self.isolated_since = None
+            if self.no_standby_since and now - self.no_standby_since >= 5:
+                self._set_sync(False)
+            return
+        self.isolated_since = self.isolated_since or now
+        if now - self.isolated_since >= max(10.0, float(self.setting("failover_seconds") or 30) / 2):
+            self.fence()
+
+    def fence(self):
+        with self.op_lock:
+            store.add_event("failover", f"{self.name} can reach neither the other servers nor the witness: it sets itself "
+                                        "aside (read-only), so nobody can save changes here that the new primary won't have")
+            open(self.FENCE_FILE, "w").close()
+            self.pg.busy = "setting itself aside"
+            try:
+                self.pg.stop("fast")
+                open(os.path.join(C.PGDATA, "standby.signal"), "w").close()
+                self.pg.write_settings()
+                self.pg.start()
+            finally:
+                self.pg.busy = ""
+            # It was the primary until now, so it has every change: it may still win the election below.
+            self.last_streaming = time.time()
+            self.isolated_since = None
+            self.primary_gone_since = None
+
+    def _probe(self, host, port, timeout=2.0):
+        """open | refused | silent"""
+        try:
+            with socket.create_connection((host, port), timeout=timeout):
+                return "open"
+        except ConnectionRefusedError:
+            return "refused"
+        except OSError:
+            return "silent"
+
+    def old_primary_alive(self):
+        """The primary that went away, if its machine still answers while its database doesn't: a firewall, a hang or
+        a half-broken link, and it may still be serving everyone else. Then no standby takes over on its own.
+        A machine that is off (nothing answers), or up with nothing listening (refused), is gone."""
+        for p in self.peers.values():
+            snap = p.get("snap") if p.get("ok") else p.get("last_snap")
+            if not snap or snap.get("role") != "primary":
+                continue
+            if p.get("ok"):
+                return None   # its container answers and says it isn't the primary any more
+            s = p["server"]
+            for port in (s["admin_port"], s["pg_port"]):
+                if self._probe(s["address"], port) == "open":
+                    return f"{s['name']} still answers on port {port}"
+            if subprocess.run(["ping", "-c1", "-W2", s["address"]], capture_output=True).returncode == 0:
+                return f"{s['name']} still answers ping"
+            return None
+        return None
 
     def _report_own_row(self, primary):
         """A standby can't write the cluster table, so it asks the primary to fix its row when its address or
@@ -512,6 +626,14 @@ class Cluster:
     def standby_duties(self):
         primary = self.primary_peer()
         snap = self.sampler.snapshot if self.sampler else {}
+        self.isolated_since = self.no_standby_since = None
+        if snap.get("receiver") == "streaming":
+            self.last_streaming = time.time()
+        if primary and self.fenced():
+            # Set aside, and someone else is the primary now: what this server took while cut off goes.
+            store.add_event("failover", f"{primary['name']} took over while {self.name} was set aside; {self.name} rejoins as its standby")
+            self.rejoin(primary)
+            return
         if primary:
             self.primary_gone_since = None
             want = (primary["address"], primary["pg_port"])
@@ -540,6 +662,11 @@ class Cluster:
             return
         # No primary anywhere.
         self.receiver_bad_since = None
+        if self.fenced() and not any(p.get("ok") for p in self.peers.values()):
+            # Set aside and still alone: the others may have a primary this server can't see. It only becomes the
+            # primary again once it can see them and they have none.
+            self.primary_gone_since = None
+            return
         if self.setting("auto_failover") != "on":
             self.primary_gone_since = None
             return
@@ -555,6 +682,17 @@ class Cluster:
         if not self.witness_ok():
             self._warn_once("witness", f"{self.name} can't reach the witness, so it won't take over on its own.")
             return
+        alive = self.old_primary_alive()
+        if alive:
+            self.primary_gone_since = time.time()
+            self._warn_once("alive", f"The primary's database doesn't answer, but {alive}: {self.name} doesn't take over "
+                                     "on its own (check the firewall, or use Force failover).")
+            return
+        # (A server that set itself aside was the primary until then: it has every change.)
+        if not self.fenced() and self.last_streaming < self.primary_gone_since - 15:
+            self._warn_once("behind", f"{self.name} wasn't receiving the primary's changes before it went away, so it "
+                                      "doesn't take over on its own (use Force failover if you accept losing them).")
+            return
         cands = [(snap.get("lsn") or 0, self.name)]
         for p in self.peers.values():
             ps = p.get("snap") if p.get("ok") else None
@@ -562,6 +700,9 @@ class Cluster:
                 cands.append((ps.get("lsn") or 0, ps["name"]))
         best = sorted(cands, key=lambda c: (-c[0], c[1]))[0]
         if best[1] != self.name:
+            return
+        # Last look, right before: the checks above took a while, and a primary may be back by now.
+        if self.find_primary(timeout=2):
             return
         store.add_event("failover", f"No primary for {int(gone)} s: {self.name} takes over as the primary")
         self.promote()
@@ -572,11 +713,15 @@ class Cluster:
             self.warned.add(key)
             store.add_event("warning", text)
 
-    def witness_ok(self):
+    def witness(self):
         w = (self.setting("witness") or "").strip()
         if w == "auto":
             w = default_witness()
-        if not w or w == "off":
+        return "" if w == "off" else w
+
+    def witness_ok(self):
+        w = self.witness()
+        if not w:
             return True
         host, _, port = w.partition(":")
         if port:
@@ -591,11 +736,15 @@ class Cluster:
             self.pg.busy = "taking over"
             try:
                 C.q("SELECT pg_promote(true, 60)")
+                # Copied from the old primary with the database: no standby streams from this one yet, so saves
+                # (and the setup below) would wait for one. guard_writes turns it back on once one streams.
+                self._set_sync(False)
                 C.q("CHECKPOINT")
                 self.pg.write_settings()
                 self.ensure_schema()
             finally:
                 self.pg.busy = ""
+            self._unfence()
             store.add_event("failover", f"{self.name} is now the primary")
             self.primary_gone_since = None
             return "promoted"
@@ -691,6 +840,7 @@ class Cluster:
                 if not os.path.exists(os.path.join(C.PGDATA, "standby.signal")) and self.pg.initialized():
                     open(os.path.join(C.PGDATA, "standby.signal"), "w").close()
                 self.pg.start()
+            self._unfence()
             store.add_event("server", f"{self.name} rejoined as a standby of {primary['name']} ({how})")
             return how
 

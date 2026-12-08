@@ -171,7 +171,7 @@ EOF
 # settings would point this server at itself, so they go (conf.d has the right ones).
 clean_auto_conf() {
     local f; f="$(data_dir)/postgresql.auto.conf"
-    [[ -f "$f" ]] && sed -i '/^primary_conninfo/d;/^primary_slot_name/d' "$f" || true
+    [[ -f "$f" ]] && sed -i '/^primary_conninfo/d;/^primary_slot_name/d;/^synchronous_standby_names/d' "$f" || true
 }
 
 open_firewall() {
@@ -436,6 +436,7 @@ cmd_promote() {
     say "Promoting this server to primary"
     unfence_mark
     local_sql "SELECT pg_promote(true, 60)" >/dev/null
+    sync_standby off   # no standby streams from this one yet; the watcher turns it on again once one does
     local_sql "CHECKPOINT" >/dev/null
     # A slot for the other server, so it can come back as the standby.
     ensure_slot

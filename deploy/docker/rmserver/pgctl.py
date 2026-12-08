@@ -55,6 +55,10 @@ class Postgres:
             "min_wal_size = '64MB'",
             "hot_standby = on",
             "hot_standby_feedback = on",
+            # Notice a server that vanished (power cut) within seconds, not a minute: the primary stops waiting for a
+            # standby that is gone (synchronous replication, see cluster.guard_writes) that much sooner.
+            "wal_sender_timeout = '10s'",
+            "wal_receiver_timeout = '15s'",
             "wal_log_hints = on",
             "password_encryption = 'scram-sha-256'",
             "logging_collector = on",
@@ -113,7 +117,7 @@ class Postgres:
         f = os.path.join(C.PGDATA, "postgresql.auto.conf")
         if os.path.exists(f):
             with open(f) as fh:
-                keep = [l for l in fh if not re.match(r"\s*(primary_conninfo|primary_slot_name)\b", l)]
+                keep = [l for l in fh if not re.match(r"\s*(primary_conninfo|primary_slot_name|synchronous_standby_names)\b", l)]
             with open(f, "w") as fh:
                 fh.writelines(keep)
 
