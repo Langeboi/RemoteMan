@@ -5,6 +5,8 @@ using RemoteMan.App.Services;
 using RemoteMan.Core.Integrations.Oxidized;
 using RemoteMan.Core.Model;
 using RemoteMan.Core.Storage;
+using RemoteMan.Core.Networking;
+using RemoteMan.Protocols;
 
 namespace RemoteMan.App.ViewModels;
 
@@ -190,18 +192,84 @@ public sealed partial class MainViewModel
             m = _oxSnapshot?.Matcher.Match(e);
             if (m is null) return;
         }
-        var s = new ConfigBackupsSessionViewModel(e, m.Node, OxidizedCfg.Url, ConnectOxidizedAsync, () => RefreshOxidizedAsync(_oxCts?.Token ?? default));
+        var s = new ConfigBackupsSessionViewModel(e, m.Node, OxidizedCfg.Url, ConnectOxidizedAsync, () => RefreshOxidizedAsync(_oxCts?.Token ?? default))
+        {
+            OpenPage = url => _ = OpenOxidizedPageAsync(url),
+        };
         TrackFailures(s);
         AddSession(s);
         Message = "";
     }
 
     [RelayCommand]
-    private void OpenInOxidized()
+    private async Task OpenInOxidizedAsync()
     {
         if (_oxSnapshot is not { } snap || Selected?.Entry is not { } e || snap.Matcher.Match(e) is not { } m) return;
-        try { Process.Start(new ProcessStartInfo(OxidizedClient.NodePageUrl(OxidizedCfg.Url, m.Node)) { UseShellExecute = true }); }
+        await OpenOxidizedPageAsync(OxidizedClient.NodePageUrl(OxidizedCfg.Url, m.Node));
+    }
+
+    /// <summary>
+    /// Opens a page of the Oxidized web UI. On the local network (Oxidized answers directly) it opens in the
+    /// default browser as before. When it doesn't answer and a gateway is set up, it opens in a built-in browser
+    /// tab that goes through the gateway site's web proxy, the same way web entries on a gateway site do. Off-site
+    /// already known (or the switch says Connected): the direct try is skipped. A jump host in Oxidized settings
+    /// or no gateway: the default browser, as before.
+    /// </summary>
+    public async Task OpenOxidizedPageAsync(string url)
+    {
+        var cfg = OxidizedCfg;
+        var gw = GatewayService.Instance;
+        var site = cfg.JumpHostEntryId is null && gw.Mode != GatewayMode.Disconnected ? gw.DefaultSite(_settings.Active) : null;
+        Uri? baseUri = null;
+        try { baseUri = OxidizedClient.BaseUri(cfg.Url); } catch (Exception) { }
+        if (site is not null && baseUri is not null)
+        {
+            var target = new HostEndpoint(baseUri.Host, baseUri.Port);
+            var direct = false;
+            if (!gw.PreferGateway(site))
+            {
+                Message = "Opening Oxidized…";
+                var probe = new Entry { Kind = EntryKind.Web, Name = "Oxidized", Endpoints = [target] };
+                var resolver = new EndpointResolver { Timeout = TimeSpan.FromMilliseconds(Math.Max(_settings.FallbackTimeoutMs, 500)) };
+                direct = (await resolver.ResolveAsync(probe)).Success;
+                if (direct) gw.RecordPath(site, direct: true);
+            }
+            if (!direct && gw.WebProxy(site) is { } proxy)
+            {
+                OpenOxidizedTab(url, target, proxy.Port, site);
+                return;
+            }
+        }
+        Message = "";
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
         catch (Exception ex) { Message = ex.Message; }
+    }
+
+    /// <summary>A built-in browser tab on an Oxidized page through the gateway site's web proxy (an ad-hoc web entry, not saved).</summary>
+    private void OpenOxidizedTab(string url, HostEndpoint target, int proxyPort, string site)
+    {
+        var cfg = OxidizedCfg;
+        var e = new Entry
+        {
+            Kind = EntryKind.Web,
+            Name = "Oxidized",
+            Endpoints = [target],
+            Web = new WebSettings
+            {
+                Url = url,
+                IgnoreCertificateErrors = cfg.IgnoreCertificateErrors,
+                AutoFill = false,
+                AutoSubmit = false,
+                AnswerBasicAuth = true,
+            },
+        };
+        var user = string.IsNullOrWhiteSpace(cfg.UserName) ? null : cfg.UserName.Trim();
+        var cred = user is null ? ResolvedCredential.None : new ResolvedCredential(user, null, _integrations?.OxidizedPassword, null, null);
+        var s = new WebSessionViewModel(e, target, cred, false) { Via = $"{target} via gateway {site}", ProxyPort = proxyPort, GatewaySite = site };
+        s.CloseRequested += (_, _) => CloseSession(s);
+        TrackFailures(s);
+        AddSession(s);
+        Message = $"Oxidized: not reachable directly, opened through gateway {site}";
     }
 
     [RelayCommand]

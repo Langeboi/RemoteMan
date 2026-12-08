@@ -29,4 +29,6 @@ public sealed partial class ConfigBackupsSessionViewModel : SessionViewModel
     public Func<CancellationToken, Task<OxidizedClient>> Connect { get; }
     /// <summary>Refreshes the node list in the main window (last backup on the card and tree).</summary>
     public Func<Task> RefreshNodes { get; }
+    /// <summary>Opens an Oxidized page: directly in the browser, or through the gateway when not on the local network.</summary>
+    public Action<string>? OpenPage { get; init; }
 }

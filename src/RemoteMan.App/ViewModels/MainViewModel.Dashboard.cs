@@ -403,14 +403,15 @@ public sealed partial class MainViewModel
             return;
         }
         if (OxidizedSnapshot?.Nodes.FirstOrDefault(n => n.FullName == b.NodeName) is not { } node) return;
-        try { Process.Start(new ProcessStartInfo(RemoteMan.Core.Integrations.Oxidized.OxidizedClient.NodePageUrl(OxidizedCfg.Url, node)) { UseShellExecute = true }); }
-        catch (Exception ex) { Message = ex.Message; }
+        _ = OpenOxidizedPageAsync(RemoteMan.Core.Integrations.Oxidized.OxidizedClient.NodePageUrl(OxidizedCfg.Url, node));
     }
 
     private void OpenOxidizedHome()
     {
-        try { Process.Start(new ProcessStartInfo(RemoteMan.Core.Integrations.Oxidized.OxidizedClient.BaseUri(OxidizedCfg.Url).ToString()) { UseShellExecute = true }); }
-        catch (Exception ex) { Message = ex.Message; }
+        string url;
+        try { url = RemoteMan.Core.Integrations.Oxidized.OxidizedClient.BaseUri(OxidizedCfg.Url).ToString(); }
+        catch (Exception ex) { Message = ex.Message; return; }
+        _ = OpenOxidizedPageAsync(url);
     }
 
     private static string ZabbixLessHost(string url) =>

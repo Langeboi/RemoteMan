@@ -382,7 +382,9 @@ public partial class ConfigBackupsView : UserControl
     private void OnOpenInOxidized(object sender, RoutedEventArgs e)
     {
         if (_vm is null) return;
-        try { Process.Start(new ProcessStartInfo(OxidizedClient.NodePageUrl(_vm.OxidizedUrl, _vm.Node)) { UseShellExecute = true }); }
+        var url = OxidizedClient.NodePageUrl(_vm.OxidizedUrl, _vm.Node);
+        if (_vm.OpenPage is { } open) { open(url); return; }
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
         catch (Exception ex) { Summary.Text = ex.Message; }
     }
 }
