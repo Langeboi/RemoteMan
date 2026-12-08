@@ -126,6 +126,17 @@ Your own PostgreSQL settings go in `/var/lib/remoteman/postgresql.custom.conf` i
   witness (`auto` = the default gateway, so a standby that lost its own network stays put), and, with three
   or more servers, it can see most of them. Of the standbys that qualify, the one that received the most
   changes wins (ties go to the first name).
+- It also has to be sure the old primary is really gone: its machine doesn't answer at all, or answers with
+  nothing listening. If it still answers ping or its ports while its database doesn't (a firewall, a hang), no
+  standby takes over on its own and the Events say why. And the standby must have been receiving the primary's
+  changes right up to when it went away. *Force failover* on the Servers page overrides both.
+- A primary that can reach neither the other servers nor the witness for half of `FAILOVER_SECONDS` has lost the
+  network, and a standby is about to take over. It **sets itself aside**: it restarts read-only (the Servers page
+  shows "set aside"), so nobody who can still reach it saves changes the new primary won't have. When it sees
+  the others again it rejoins the new primary, or, if none took over, wins the election and carries on.
+- While a standby is connected, replication is synchronous: a save counts once a standby has it too, so a
+  takeover never loses a save RemoteMan was told succeeded. When no standby has streamed for 5 seconds (and the
+  primary still has the network), saves stop waiting for one.
 - A primary that finds another primary on a newer timeline steps down and rejoins as its standby, so two
   primaries never stay side by side.
 - Firewalls: the servers must reach each other on 5432 and 4433; RemoteMan reaches them on 5432 (and the
