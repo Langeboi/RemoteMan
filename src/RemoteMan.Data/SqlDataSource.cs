@@ -99,8 +99,17 @@ public abstract partial class SqlDataSource : IDataSource
     /// <summary>The login can read but not change anything; known after <see cref="InitializeAsync"/>.</summary>
     public bool IsReadOnly { get; private set; }
 
-    private Exception ReadOnlyError() => new UnauthorizedAccessException(
-        $"Your database login{(DatabaseUser is { } u ? $" ({u})" : "")} can only read. Ask whoever runs the database for edit rights.");
+    private Exception ReadOnlyError() => new UnauthorizedAccessException(ReadOnlyMessage);
+
+    /// <summary>What a save on a read-only source says.</summary>
+    protected virtual string ReadOnlyMessage =>
+        $"Your database login{(DatabaseUser is { } u ? $" ({u})" : "")} can only read. Ask whoever runs the database for edit rights.";
+
+    /// <summary>
+    /// Called before a save is refused as read-only: a source that is read-only because of where it connected
+    /// (a standby) may find a writable server since. True when writes work now.
+    /// </summary>
+    protected virtual Task<bool> TryBecomeWritableAsync(CancellationToken ct) => Task.FromResult(false);
 
     /// <summary>The server's clock as Unix milliseconds (null = use this PC's clock).</summary>
     protected virtual string? ServerNowSql => null;
@@ -283,7 +292,11 @@ public abstract partial class SqlDataSource : IDataSource
 
     public async Task<Entry> SaveAsync(Entry entry, string user, long? expectedRevision = null, CancellationToken ct = default)
     {
-        if (IsReadOnly) throw ReadOnlyError();
+        if (IsReadOnly)
+        {
+            if (!await TryBecomeWritableAsync(ct)) throw ReadOnlyError();
+            IsReadOnly = false;
+        }
         try { return await SaveCoreAsync(entry, user, expectedRevision, ct); }
         // Not a connection problem, so it must not take the data source offline.
         catch (DbException ex) when (IsPermissionDenied(ex)) { IsReadOnly = true; throw ReadOnlyError(); }
