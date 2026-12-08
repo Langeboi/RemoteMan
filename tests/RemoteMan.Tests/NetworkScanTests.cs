@@ -268,7 +268,8 @@ public class NetworkScanTests
         Assert.True(host.Services.Single(f => f.Port == rdp.Port).Confirmed);
         Assert.False(host.Services.Single(f => f.Port == junk.Port).Confirmed);
         Assert.Equal("proxmox", host.Vendor);             // the web page beats the Debian SSH banner
-        Assert.Equal("pve1", ScanImport.DefaultName(host));
+        // The page title names it; on Windows, reverse DNS for 127.0.0.1 also gives the machine name, which ranks higher.
+        Assert.Contains(host.Names, n => n.Name == "pve1" && n.Source == NameSource.WebCertificate);
     }
 
     [Fact]
