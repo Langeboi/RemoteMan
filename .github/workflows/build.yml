@@ -10,6 +10,31 @@ env:
   TEST_BRANCH: test/all-features
 
 jobs:
+  # A pull request into main that changes the version is a stable release: merging it publishes the release
+  # (see release.yml), so its notes have to be in docs/release-notes/<version>.md by then.
+  release-notes:
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Notes for a version bump
+        run: |
+          set -euo pipefail
+          csproj=src/RemoteMan.App/RemoteMan.App.csproj
+          read_version() { sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' | head -n1; }
+          new=$(read_version < "$csproj")
+          old=$(git show "origin/$GITHUB_BASE_REF:$csproj" | read_version)
+          if [ "$new" = "$old" ]; then
+            echo "Version stays $old, so merging this publishes no release."
+          elif [ -f "docs/release-notes/$new.md" ]; then
+            echo "::notice::Merging this releases $new with docs/release-notes/$new.md as its notes."
+          else
+            echo "::error file=$csproj::This bumps the version to $new, which releases it on merge. Add docs/release-notes/$new.md first."
+            exit 1
+          fi
+
   windows:
     runs-on: windows-latest
     permissions:
