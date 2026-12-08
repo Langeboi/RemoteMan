@@ -110,6 +110,7 @@ public sealed partial class DashboardViewModel : SessionViewModel
     /// <summary>Opens the Config backups tab for an Oxidized device (its entry), or its Oxidized page when no entry matches.</summary>
     internal Action<DashBackup>? OpenBackupAction { get; set; }
     internal Action? OpenOxidizedAction { get; set; }
+    internal Action? DownloadBackupsAction { get; set; }
     internal Action? RefreshBackupsAction { get; set; }
 
     [ObservableProperty] private string _sourceName = "";
@@ -249,6 +250,7 @@ public sealed partial class DashboardViewModel : SessionViewModel
     [RelayCommand] private void RevealBackup(DashBackup? b) { if (b?.EntryId is { } id) RevealAction?.Invoke(id); }
     [RelayCommand] private void OpenBackup(DashBackup? b) { if (b is not null) OpenBackupAction?.Invoke(b); }
     [RelayCommand] private void OpenOxidized() => OpenOxidizedAction?.Invoke();
+    [RelayCommand] private void DownloadBackups() => DownloadBackupsAction?.Invoke();
     [RelayCommand] private void RefreshBackups() => RefreshBackupsAction?.Invoke();
     [RelayCommand] private void ToggleAllBackups() => ShowAllBackups = !ShowAllBackups;
 }
