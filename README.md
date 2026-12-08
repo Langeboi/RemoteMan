@@ -168,7 +168,7 @@ and installs the .NET 10 desktop runtime first if the PC doesn't have it. Your e
 To try a build before it's released, open a run of the
 [build workflow](https://github.com/Langeboi/RemoteMan/actions/workflows/build.yml) and download the
 `RemoteMan-Setup-…` artifact (sign in to GitHub first). Test builds are numbered below the next release
-(`0.1.0-ci.42`), so an installed test build updates to the real release when it comes out.
+(`0.3.0-ci.42` while 0.3.0 is the next release), so an installed test build updates to the real release when it comes out.
 
 ### Build the installer yourself
 
