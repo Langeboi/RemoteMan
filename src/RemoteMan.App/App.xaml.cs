@@ -54,5 +54,7 @@ public partial class App : Application
         if (importAfter is "rdm" or "rdp" or "putty") main.ImportAfterLoad = importAfter;
         MainWindow.Show();
         UpdateService.Instance.Start();
+        // Once the window has drawn and gone idle: load what the first RDP or SSH connection would otherwise wait on.
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, ConnectWarmup.Start);
     }
 }

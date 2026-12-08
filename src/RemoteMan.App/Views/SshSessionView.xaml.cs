@@ -71,6 +71,9 @@ public partial class SshSessionView : UserControl
         if (_started || DataContext is not SshSessionViewModel vm) return;
         _started = true;
         _vm = vm;
+        // SSH: the handshake and login start now, while the terminal below is still loading, instead of after it.
+        // The shell opens once both are ready (it needs the terminal's size); what it says meanwhile waits in _early.
+        if (vm.Entry.Kind == EntryKind.Ssh) _ = StartEarlyAsync();
         var env = await WebViewEnvironment.GetAsync();
         await Web.EnsureCoreWebView2Async(env);
         var core = Web.CoreWebView2;
@@ -89,6 +92,18 @@ public partial class SshSessionView : UserControl
     // ---------------- terminal ----------------
 
     private bool _termReady;
+    /// <summary>The terminal's size once xterm has loaded: the SSH shell opens with it.</summary>
+    private readonly TaskCompletionSource<(uint Cols, uint Rows)> _termSize = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    /// <summary>Messages for the terminal from before it loaded (connecting, host key, errors), sent when it is.</summary>
+    private readonly List<string> _early = new();
+
+    private async Task StartEarlyAsync()
+    {
+        try { await StartAsync(80, 24); }
+        catch (Exception) when (_closing) { }
+    }
+
+    private Task<(uint Cols, uint Rows)> TerminalSize() => _termReady ? Task.FromResult((_cols, _rows)) : _termSize.Task;
 
     /// <summary>Keyboard into the terminal: the WebView2 window first, then xterm inside it.</summary>
     private void FocusTerminal()
@@ -119,6 +134,9 @@ public partial class SshSessionView : UserControl
                 _vm?.SetSize((int)_cols, (int)_rows);
                 PostLook();
                 TerminalPrefs.Changed += OnPrefsChanged;
+                foreach (var early in _early) PostJson(early);
+                _early.Clear();
+                _termSize.TrySetResult((_cols, _rows));
                 await StartAsync((uint)m.GetProperty("cols").GetInt32(), (uint)m.GetProperty("rows").GetInt32());
                 break;
             case "data":
@@ -187,7 +205,7 @@ public partial class SshSessionView : UserControl
         Post(new { t = "info", d = $"Connecting to {targets[0]}{fb}…" });
         try
         {
-            await ssh0.ConnectAsync(targets, _vm.Jumps, _vm.Credential, _vm.Settings, KnownHosts, cols, rows);
+            await ssh0.ConnectAsync(targets, _vm.Jumps, _vm.Credential, _vm.Settings, KnownHosts, TerminalSize);
             // The tab was closed (or a reconnect replaced this one) while connecting.
             if (_closing || !ReferenceEquals(_ssh, ssh0)) { if (_closing) try { ssh0.Dispose(); } catch (Exception) { } return; }
             Post(new { t = "info", d = _ssh.NegotiatedSummary ?? "" });
@@ -312,7 +330,15 @@ public partial class SshSessionView : UserControl
     {
         // A connect or reconnect that finishes after the tab closed has nowhere to write: drop it.
         if (_closing) return;
-        try { if (Web.CoreWebView2 is { } core) core.PostWebMessageAsJson(JsonSerializer.Serialize(message)); }
+        var json = JsonSerializer.Serialize(message);
+        if (!_termReady) { _early.Add(json); return; }
+        PostJson(json);
+    }
+
+    private void PostJson(string json)
+    {
+        if (_closing) return;
+        try { if (Web.CoreWebView2 is { } core) core.PostWebMessageAsJson(json); }
         catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException) { }
     }
 
@@ -877,6 +903,7 @@ public partial class SshSessionView : UserControl
     private void Close()
     {
         _closing = true;
+        _termSize.TrySetCanceled();
         EndLog();
         TerminalPrefs.Changed -= OnPrefsChanged;
         if (_vm is not null) _vm.Sender = null;
