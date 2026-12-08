@@ -16,7 +16,7 @@ public sealed class AdminOptions
     /// <summary>ADMIN_ALLOW: who may open the console at all (addresses/ranges); null = anyone who can reach the relay.</summary>
     public AllowList? Allow { get; init; }
     public string? PublicUrl { get; init; }
-    public string ConnectorImage { get; init; } = "ghcr.io/langeboi/remoteman-gateway:test";
+    public string ConnectorImage { get; init; } = "ghcr.io/langeboi/remoteman-gateway:latest";
     /// <summary>activity.jsonl in the data volume; null keeps the activity list in memory only.</summary>
     public string? ActivityPath { get; init; }
     public string Version { get; init; } = "dev";

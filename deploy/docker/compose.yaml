@@ -3,7 +3,7 @@
 # Then open https://<this server>:4433 and add the next server under Servers > Add server.
 services:
   remoteman:
-    image: ghcr.io/langeboi/remoteman-server:test     # :latest once there is a release
+    image: ghcr.io/langeboi/remoteman-server:latest     # :test for test builds
     container_name: remoteman
     network_mode: host            # PostgreSQL on 5432, admin page on 4433
     restart: unless-stopped
@@ -20,7 +20,7 @@ services:
       options: {max-size: "10m", max-file: "3"}
 
   relay:                          # shared sessions for teammates on other networks (optional)
-    image: ghcr.io/langeboi/remoteman-server:test
+    image: ghcr.io/langeboi/remoteman-server:latest
     command: relay
     network_mode: host            # port 47120
     restart: unless-stopped

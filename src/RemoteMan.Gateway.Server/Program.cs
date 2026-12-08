@@ -208,7 +208,13 @@ void PrintConnectorSetup(string name, string token, bool compose)
     Console.WriteLine($"The token is shown only now. Lost it? gateway site token {name}");
 }
 
-string ConnectorImage() => env("CONNECTOR_IMAGE", "ghcr.io/langeboi/remoteman-gateway:test")!;
+// Connectors follow the relay's own channel: a test image hands out :test, main's :edge, a release :latest.
+string ConnectorImage() => env("CONNECTOR_IMAGE", "ghcr.io/langeboi/remoteman-gateway:" + Version() switch
+{
+    var v when v.StartsWith("test") => "test",
+    var v when v.StartsWith("edge") => "edge",
+    _ => "latest",
+})!;
 
 int Admin(string[] a)
 {
