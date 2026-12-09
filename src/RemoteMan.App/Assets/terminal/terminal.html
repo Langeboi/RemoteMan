@@ -33,6 +33,7 @@
 <script src="vendor/xterm.js"></script>
 <script src="vendor/addon-fit.js"></script>
 <script src="vendor/addon-search.js"></script>
+<script src="highlight.js"></script>
 <script>
   const host = window.chrome.webview;
   const THEMES = {
@@ -127,7 +128,25 @@
     if (p.fontFamily) term.options.fontFamily = `'${p.fontFamily}', Consolas, monospace`;
     if (p.fontSize) term.options.fontSize = p.fontSize;
     if (p.scrollback) term.options.scrollback = p.scrollback;
+    if (p.highlight) setHighlight(p.highlight);
     refit();
+  }
+
+  // Text highlighting (highlight.js): coloured as output arrives. Off = written straight through.
+  let hl = null, hlTimer = 0, hlKey = '';
+  function setHighlight(rules) {
+    const key = JSON.stringify(rules);
+    if (key === hlKey) return;
+    hlKey = key;
+    if (hl) { const rest = hl.flush(); if (rest) term.write(rest); }
+    hl = rules.length ? createHighlighter(rules) : null;
+    if (hl && !hl.active) hl = null;
+  }
+  function output(d) {
+    if (!hl) { term.write(d); return; }
+    clearTimeout(hlTimer);
+    term.write(hl.write(d));
+    if (hl.pending) hlTimer = setTimeout(() => { if (hl) term.write(hl.flush()); }, 30);
   }
 
   // Ctrl+wheel: font size, saved for every terminal.
@@ -185,8 +204,8 @@
 
   host.addEventListener('message', e => {
     const m = e.data;
-    if (m.t === 'out') term.write(m.d);
-    else if (m.t === 'info') term.write('\x1b[38;2;156;162;169m' + m.d + '\x1b[0m\r\n');
+    if (m.t === 'out') output(m.d);
+    else if (m.t === 'info') { if (hl) term.write(hl.flush()); term.write('\x1b[38;2;156;162;169m' + m.d + '\x1b[0m\r\n'); }
     else if (m.t === 'focus') { refit(); term.focus(); }
     else if (m.t === 'config') { copyOnSelect = m.copyOnSelect; backspaceCtrlH = !!m.backspaceCtrlH; }
     else if (m.t === 'look') applyLook(m.d);

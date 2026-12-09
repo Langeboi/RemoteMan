@@ -371,10 +371,15 @@ public partial class MainWindow : Window
     private void OpenPasswordGenerator() => new PasswordGeneratorWindow(this, standalone: true).ShowDialog();
 
     /// <summary>More > Theme: pick a colour theme and shading; it applies after a restart, which can happen right away.</summary>
-    private void OnTheme(object sender, RoutedEventArgs e)
+    private void OnTheme(object sender, RoutedEventArgs e) => OpenTheme();
+
+    /// <summary>The Theme window; also opened from a terminal's look menu (Text highlighting > Rules and colours).
+    /// Terminal highlighting applies to open terminals right away, the app theme after a restart.</summary>
+    public void OpenTheme()
     {
         var w = new Views.ThemeWindow(_vm.Theme, _vm.Shading) { Owner = this };
         if (w.ShowDialog() != true) return;
+        if (w.HighlightChanged) Services.TerminalPrefs.SetHighlight(w.PickedHighlight, w.PickedHighlightOverrides);
         if (w.Picked == Services.Themes.Current.Id && w.PickedShading == Services.Themes.CurrentShading) return;
         _vm.Theme = w.Picked;
         _vm.Shading = w.PickedShading;
