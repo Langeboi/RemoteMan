@@ -241,6 +241,33 @@ in [deploy/hosted](../deploy/hosted/README.md).
 - **Console**: Workspaces, Accounts and Backups pages for console admins; members who sign in get a *My account*
   page only (their workspaces, PCs signed in, password, 2FA).
 
+## Network scan
+
+`Core/Discovery`, window `Views/NetworkScanWindow`.
+
+- **Reach** (`NetworkScanner`): a `Dialer` per site gives a `Stream` to host:port, a TCP connect from this PC
+  (900 ms, up to 192 at once) or a gateway tunnel (`GatewayTunnelStream`, the connector's 3 s connect, 24 at once).
+  Through a site only TCP goes, so DNS, NetBIOS and the ARP table are used for direct scans only.
+- **Identify** (`ServiceProbes`): an open port counts only when it answers like its protocol: SSH banner, X.224
+  Connection Confirm (then TLS for the RDP certificate), HTTP status line (following same-host redirects for the page
+  title), `RFB`, telnet IAC or a login prompt, WinRM's `/wsman`. Added ports try banner, TLS + HTTP, HTTP, RDP in turn.
+  A host with 4+ open ports and nothing confirmed is a firewall accepting everything and is dropped.
+- **Names** (`ScanHost.BestName`): login (SSH `hostname`, `/system identity`, `get system status`) > DNS confirmed
+  forward and back > RDP certificate > NetBIOS > reverse DNS > web certificate or page title. Placeholders, wildcards and
+  names that spell out the IP are ignored. Vendor and OS (`Fingerprint`): a product's web page beats the SSH banner
+  (Proxmox runs Debian), RDP/WinRM alone means Windows.
+- **Logins** (`LoginChecks`, `SshLoginChecker`): tried in the ticked order, first that works wins and is tried first on
+  the host's other services. SSH logs in with every algorithm (through a `LoopbackBridge` for gateway scans). RDP with
+  NLA runs CredSSP to the server's answer (TSRequest with `pubKeyAuth`, or an NTSTATUS error code) and hangs up before
+  any credentials are delegated. Web pages that answer 401 Basic get an `Authorization` header.
+- **Duplicates** (`ScanIndex`): entries are indexed by host (IP, full and short name, and the IPs their DNS names
+  resolve to, looked up when the window opens), kind and port. Checked again at Create against the tree as it is then.
+- **Entries** (`ScanImport.Plan`): the verified credential (Login = Saved), else Inherited when the folder has a login;
+  IP, or DNS name with the IP as fallback; vendor icon; MAC for Wake-on-LAN; the gateway site on the entry or, with a
+  folder per subnet, on that folder. Saved subnets and choices are in `settings.json` (`ScannerSettings`); logins typed
+  into the window are kept there too, the password under DPAPI. One that works becomes a credential entry in the folder's
+  Credentials folder (`ScanImport.WithTypedLogins`), or with that option off, an embedded login on each entry.
+
 ## Known gaps / next steps
 
 - Build and run on Windows to shake out XAML issues (this cut was compile-checked on Linux only).

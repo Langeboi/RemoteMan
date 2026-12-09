@@ -37,6 +37,7 @@ public partial class MainWindow : Window
             return w.ShowDialog() == true ? w.Choice : null;
         };
         _vm.TemplatesDialog = () => new TemplatesWindow(_vm) { Owner = this }.ShowDialog();
+        _vm.NetworkScanDialog = folder => new NetworkScanWindow(_vm, _settings, folder) { Owner = this }.ShowDialog();
         _vm.SaveAsTemplateDialog = entry => new TemplatesWindow(_vm, RemoteMan.Core.Model.EntryTemplates.FromEntry(entry, entry.Name + " template")) { Owner = this }.ShowDialog();
         _vm.EditDialog = (entry, store, protector) =>
         {
@@ -252,6 +253,7 @@ public partial class MainWindow : Window
         menu.Items.Add(Click("Data sources…", OnDataSources));
         menu.Items.Add(Click(HostedAccount.Instance.IsSignedIn ? $"RemoteMan account ({HostedAccount.Instance.Account})…" : "Sign in to RemoteMan…", OnAccount));
         menu.Items.Add(Click("Import…", OnImport));
+        menu.Items.Add(Click("Scan network…", (_, _) => _vm.NetworkScanDialog?.Invoke(null)));
         menu.Items.Add(Click("Export and backup…", OnExportBackup));
         menu.Items.Add(Click("Restore from backup…", OnRestore));
         menu.Items.Add(Integrations());
@@ -547,6 +549,7 @@ public partial class MainWindow : Window
         Add("Collapse all", OnCollapseAll);
         menu.Items.Add(new Separator());
         Add("Import…", OnImport);
+        Add("Scan network…", (_, _) => _vm.NetworkScanDialog?.Invoke(null));
         Add("Manage data sources…", OnDataSources);
         menu.PlacementTarget = (UIElement)sender;
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Top;

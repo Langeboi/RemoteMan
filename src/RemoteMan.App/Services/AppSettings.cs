@@ -80,6 +80,9 @@ public sealed class AppSettings
     /// <summary>AI apps (Claude, VS Code…) using RemoteMan as an MCP server, and what they may do.</summary>
     public McpSettings Mcp { get; set; } = new();
 
+    /// <summary>Network scan: saved subnets and the last choices (this PC only).</summary>
+    public ScannerSettings Scanner { get; set; } = new();
+
     public DataSourceConfig Active =>
         DataSources.FirstOrDefault(d => d.Name == ActiveDataSource) ?? DataSources[0];
 
@@ -101,6 +104,45 @@ public sealed class AppSettings
 }
 
 public enum ReopenMode { Ask, Always, Never }
+
+/// <summary>What the network scan window remembers between scans.</summary>
+public sealed class ScannerSettings
+{
+    public List<SavedSubnet> Subnets { get; set; } = new();
+    /// <summary>Service ids from <see cref="RemoteMan.Core.Discovery.ScanService.Catalog"/>; null = the defaults.</summary>
+    public List<string>? Services { get; set; }
+    public string? ExtraPorts { get; set; }
+    /// <summary>Credential entries to try, in order (ids of the open data source; unknown ids are ignored).</summary>
+    public List<Guid> Credentials { get; set; } = new();
+    public bool FolderPerRange { get; set; }
+    public RemoteMan.Core.Discovery.ScanAddressChoice Address { get; set; }
+    public bool HideExisting { get; set; }
+    /// <summary>User names and passwords typed into the scan window, tried after the ticked credentials.</summary>
+    public List<ScanLogin> Logins { get; set; } = new();
+    /// <summary>A typed login that works becomes a credential entry (linked), instead of being typed into each entry.</summary>
+    public bool SaveLoginsAsCredentials { get; set; } = true;
+}
+
+/// <summary>A login typed into the scan window. The password is encrypted for this Windows user (DPAPI).</summary>
+public sealed class ScanLogin
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string UserName { get; set; } = "";
+    public string? Domain { get; set; }
+    public string? ProtectedPassword { get; set; }
+    public bool Selected { get; set; } = true;
+}
+
+public sealed class SavedSubnet
+{
+    /// <summary>"10.0.10.0/24", "10.0.10.20-60", several separated by commas.</summary>
+    public string Range { get; set; } = "";
+    /// <summary>Optional label ("Lab"), also the folder name with "a folder per subnet".</summary>
+    public string? Name { get; set; }
+    /// <summary>Gateway site to scan it through; null = directly from this PC.</summary>
+    public string? Site { get; set; }
+    public bool Selected { get; set; } = true;
+}
 
 /// <summary>How far AI apps may go in SSH, Telnet and serial sessions.</summary>
 public enum McpTerminalAccess { Off = 0, Read = 1, Type = 2, Run = 3 }

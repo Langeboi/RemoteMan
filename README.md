@@ -69,6 +69,16 @@ WebView2 runtime ships with Windows 11 and current Windows 10.
   added on first run. Snippets are typed, not run: you check them, fill in an IP or interface where one is
   marked "fill in", and press Enter (tick "Also press Enter" to run one straight away). Snippets
   live in the data source, so a team shares them.
+- **Network scan** (More > Scan network, or right-click a folder): saved subnets (CIDR, ranges, single hosts), scanned
+  from this PC or through a gateway site's connector, for SSH, RDP, HTTPS, HTTP, VNC, Telnet, WinRM, Proxmox, WinBox and
+  any ports you add. Every open port is checked by talking its protocol, so a firewall that accepts everything doesn't
+  show up as a device. Names come from the device itself (after an SSH login), DNS checked both ways, the RDP
+  certificate, NetBIOS and web certificates; vendor and OS from SSH banners and web pages. Ticked logins (saved credentials, or user
+  names, passwords and domains typed right in the scan window) are tried in order on
+  SSH, RDP with NLA (stopped right after the server's verdict, no session) and web login pop-ups, and the one that works
+  is linked to the new entry (a typed one is saved as a credential first, or typed into the entry). Services that already have an entry (by IP, name or a DNS name resolving to the IP) are
+  shown but can't be ticked. Tick devices and press Create: entries get the name, address, port, login, vendor icon,
+  gateway site and MAC address (for Wake-on-LAN), in the folder you pick or a folder per subnet.
 - **Import** (File > Import): Devolutions RDM exports (.rdm XML or JSON), .rdp files, PuTTY saved sessions
   (from the registry or a .reg export, with .ppk keys). Preview with tick boxes, duplicates skipped.
 - **Export and backup** (File > Export and backup): password-encrypted `.rmx` files (AES-256-GCM, PBKDF2

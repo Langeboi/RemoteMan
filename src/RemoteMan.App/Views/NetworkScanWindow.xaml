@@ -1,0 +1,278 @@
+<Window x:Class="RemoteMan.App.Views.NetworkScanWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:RemoteMan.App.Views"
+        Title="Network scan" Width="1120" Height="720" MinWidth="860" MinHeight="480"
+        Style="{StaticResource RemoteManWindow}" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolVisN" />
+
+        <Style TargetType="TextBlock" x:Key="SectionHead" BasedOn="{StaticResource MutedText}">
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,14,0,6" />
+        </Style>
+
+        <!-- A found service: ticked = an entry gets made for it. -->
+        <Style TargetType="ToggleButton" x:Key="ServiceChip">
+            <Setter Property="Foreground" Value="{StaticResource Muted}" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Margin" Value="0,0,4,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="b" Background="{StaticResource Bg}" BorderBrush="{StaticResource ButtonBorder}" BorderThickness="1"
+                                CornerRadius="{StaticResource Radius}" Padding="5,1,6,1" Height="20">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{StaticResource Hover}" /></Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="b" Property="Background" Value="{StaticResource SelectRow}" />
+                                <Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Accent}" />
+                                <Setter Property="Foreground" Value="{StaticResource TextStrong}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Accent}" /></Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="b" Property="Background" Value="Transparent" />
+                                <Setter TargetName="b" Property="BorderBrush" Value="{StaticResource BorderSoft}" />
+                                <Setter Property="Foreground" Value="{StaticResource Faint}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="ListBoxItem" x:Key="FlatRow">
+            <Setter Property="Foreground" Value="{StaticResource Text}" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="b" Background="Transparent" BorderBrush="{StaticResource BorderSoft}" BorderThickness="0,0,0,1" Padding="8,5">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{StaticResource Hover}" /></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <!-- Title -->
+        <Border DockPanel.Dock="Top" Height="28" Background="{StaticResource Header}" BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1">
+            <DockPanel Margin="10,0">
+                <TextBlock x:Name="SourceText" DockPanel.Dock="Right" Style="{StaticResource MutedText}" FontSize="11" VerticalAlignment="Center" />
+                <TextBlock Text="Network scan" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </DockPanel>
+        </Border>
+
+        <!-- Where entries go, and the button that makes them -->
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource Header}" BorderBrush="{StaticResource Border}" BorderThickness="0,1,0,0" Padding="10,8">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <TextBlock x:Name="Summary" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                    <Button x:Name="CreateButton" Content="Create entries" MinWidth="120" IsDefault="True" Style="{StaticResource PrimaryButton}" Click="OnCreate" IsEnabled="False" />
+                    <Button Content="Close" MinWidth="76" Margin="6,0,0,0" IsCancel="True" />
+                </StackPanel>
+                <WrapPanel VerticalAlignment="Center">
+                    <TextBlock Text="Put them in" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <ComboBox x:Name="FolderBox" Width="240" AutomationProperties.Name="Put them in" />
+                    <CheckBox x:Name="FolderPerRange" Content="A folder per subnet" Margin="12,0,0,0" VerticalAlignment="Center"
+                              ToolTip="Makes a folder named after each subnet (its name, or the range) inside the folder you picked." />
+                    <TextBlock Text="Connect by" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="16,0,8,0" />
+                    <ComboBox x:Name="AddressBox" Width="190" AutomationProperties.Name="Connect by">
+                        <ComboBoxItem Content="IP address" IsSelected="True" />
+                        <ComboBoxItem Content="DNS name, IP as fallback" ToolTip="When DNS knows the device (both ways), the entry uses its name first and the IP as the fallback host." />
+                    </ComboBox>
+                </WrapPanel>
+            </DockPanel>
+        </Border>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="300" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Setup: what to scan, for what, with which logins -->
+            <Border Background="{StaticResource Panel2}" BorderBrush="{StaticResource Border}" BorderThickness="0,0,1,0">
+                <DockPanel>
+                    <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Border}" BorderThickness="0,1,0,0" Padding="12,10">
+                        <Button x:Name="ScanButton" Content="Scan" Height="30" Style="{StaticResource PrimaryButton}" Click="OnScan" FontWeight="SemiBold" />
+                    </Border>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" views:SmoothScroll.IsEnabled="True">
+                        <StackPanel Margin="12,0,12,12">
+                            <TextBlock Text="SUBNETS" Style="{StaticResource SectionHead}" />
+                            <ItemsControl x:Name="SubnetList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border CornerRadius="{StaticResource Radius}" Background="{StaticResource Bg}" BorderBrush="{StaticResource BorderSoft}" BorderThickness="1"
+                                                Padding="6,4" Margin="0,0,0,4">
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Right" Content="✕" Style="{StaticResource FlatButton}" Padding="4,0" MinHeight="18" FontSize="10"
+                                                        ToolTip="Remove this subnet" Click="OnRemoveSubnet" Tag="{Binding}" AutomationProperties.Name="Remove subnet" />
+                                                <CheckBox IsChecked="{Binding Selected}" VerticalAlignment="Top" Margin="0,2,6,0" AutomationProperties.Name="{Binding Title}" />
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Range}" />
+                                                    <TextBlock Text="{Binding Detail}" Style="{StaticResource MutedText}" FontSize="10" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock x:Name="NoSubnets" Text="No subnets saved yet. Add one below; it's kept for next time." Style="{StaticResource MutedText}"
+                                       FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6" />
+                            <Grid Margin="0,4,0,0">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                                <TextBox x:Name="RangeBox" FontFamily="{StaticResource MonoFont}" FontSize="11" ToolTip="10.0.10.0/24, 10.0.10.20-60, 192.168.1.7 or a host name. Several with commas."
+                                         TextChanged="OnRangeTyped" KeyDown="OnRangeKeyDown" AutomationProperties.Name="Subnet or range" />
+                                <TextBlock x:Name="RangeHint" Text="10.0.10.0/24 or 10.0.10.20-60" Style="{StaticResource MutedText}" FontFamily="{StaticResource MonoFont}" FontSize="11"
+                                           IsHitTestVisible="False" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                <Button Grid.Column="1" Content="Add" Margin="6,0,0,0" MinWidth="48" Click="OnAddSubnet" />
+                                <TextBox x:Name="NameBox" Grid.Row="1" Margin="0,4,0,0" ToolTip="Optional: a name for the subnet, also used as its folder name." AutomationProperties.Name="Subnet name" />
+                                <TextBlock x:Name="NameHint" Grid.Row="1" Text="Name (optional), e.g. Lab" Style="{StaticResource MutedText}" FontSize="11"
+                                           IsHitTestVisible="False" Margin="6,4,0,0" VerticalAlignment="Center" />
+                                <ComboBox x:Name="SiteBox" Grid.Row="1" Grid.Column="1" Margin="6,4,0,0" MinWidth="48" Width="110" ToolTip="Scan from this PC, or from a gateway site's connector."
+                                          AutomationProperties.Name="Reach through" />
+                                <TextBlock x:Name="RangeError" Grid.Row="2" Grid.ColumnSpan="2" Foreground="{StaticResource Bad}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed" />
+                            </Grid>
+
+                            <TextBlock Text="LOOK FOR" Style="{StaticResource SectionHead}" />
+                            <WrapPanel x:Name="ServicePanel" />
+                            <DockPanel Margin="0,6,0,0">
+                                <TextBlock Text="Other ports" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBox x:Name="ExtraPorts" FontFamily="{StaticResource MonoFont}" FontSize="11"
+                                         ToolTip="Ports to check too, e.g. 9443, 10000. What answers (SSH, HTTPS, HTTP, RDP) decides the entry." AutomationProperties.Name="Other ports" />
+                            </DockPanel>
+
+                            <TextBlock Text="LOGINS TO TRY" Style="{StaticResource SectionHead}" />
+                            <ItemsControl x:Name="CredentialList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Content="✕" Style="{StaticResource FlatButton}" Padding="4,0" MinHeight="18" FontSize="10"
+                                                    ToolTip="Remove this login" Click="OnRemoveLogin" Tag="{Binding}" AutomationProperties.Name="Remove login"
+                                                    Visibility="{Binding IsTyped, Converter={StaticResource BoolVisN}}" />
+                                            <CheckBox IsChecked="{Binding Selected}" Margin="0,1" AutomationProperties.Name="{Binding Name}">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" MaxWidth="150" />
+                                                    <TextBlock Text="{Binding User}" Style="{StaticResource MutedText}" FontSize="11" Margin="6,0,0,0" TextTrimming="CharacterEllipsis" MaxWidth="100" />
+                                                </StackPanel>
+                                            </CheckBox>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock x:Name="NoCredentials" Text="No logins yet. Tick saved credentials here, or type user names and passwords below." Style="{StaticResource MutedText}" FontSize="11" TextWrapping="Wrap" />
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                                <TextBox x:Name="UserBox" Margin="0,0,3,0" TextChanged="OnLoginText" KeyDown="OnLoginKeyDown" AutomationProperties.Name="User name" />
+                                <TextBlock x:Name="UserHint" Text="User name" Style="{StaticResource MutedText}" FontSize="11" IsHitTestVisible="False" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                <PasswordBox x:Name="PassBox" Grid.Column="1" Margin="3,0,0,0" PasswordChanged="OnLoginTyped" KeyDown="OnLoginKeyDown" AutomationProperties.Name="Password" />
+                                <TextBlock x:Name="PassHint" Grid.Column="1" Text="Password" Style="{StaticResource MutedText}" FontSize="11" IsHitTestVisible="False" Margin="9,0,0,0" VerticalAlignment="Center" />
+                                <TextBox x:Name="DomainBox" Grid.Row="1" Margin="0,4,3,0" TextChanged="OnLoginText" KeyDown="OnLoginKeyDown" AutomationProperties.Name="Domain"
+                                         ToolTip="Optional: the Windows domain (CORP), for RDP logins." />
+                                <TextBlock x:Name="DomainHint" Grid.Row="1" Text="Domain (optional)" Style="{StaticResource MutedText}" FontSize="11" IsHitTestVisible="False" Margin="6,4,0,0" VerticalAlignment="Center" />
+                                <Button Grid.Row="1" Grid.Column="1" Content="Add login" Margin="3,4,0,0" Click="OnAddLogin" />
+                            </Grid>
+                            <CheckBox x:Name="SaveLogins" Content="Save typed logins that work as credentials" Margin="0,6,0,0"
+                                      ToolTip="On: a typed login that works is saved once as a credential in the folder's Credentials folder and linked to the entries. Off: it's typed into each new entry instead." />
+                            <TextBlock Style="{StaticResource MutedText}" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0"
+                                       Text="Tried in this order on SSH, RDP with NLA and web pages with a login pop-up: if one is refused, the next is tried. The device itself checks them, and the one that works goes on the new entry. Typed passwords are kept encrypted for your Windows account. Wrong passwords count toward lockouts." />
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+
+            <!-- Results -->
+            <Grid Grid.Column="1" Background="{StaticResource Panel}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <DockPanel Margin="12,10,12,6">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <CheckBox x:Name="HideExisting" Content="Hide what's already in RemoteMan" VerticalAlignment="Center" Checked="OnFilterChanged" Unchecked="OnFilterChanged" />
+                        <Button Content="Select all" Margin="12,0,0,0" Click="OnSelectAll" />
+                        <Button Content="Select none" Margin="6,0,0,0" Click="OnSelectNone" />
+                    </StackPanel>
+                    <TextBlock x:Name="Status" Text="Pick subnets and press Scan." VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                </DockPanel>
+                <ProgressBar x:Name="Progress" Grid.Row="1" Height="2" Margin="12,0,12,6" Visibility="Hidden" />
+                <Grid Grid.Row="2" Margin="21,0,22,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="26" /><ColumnDefinition Width="*" MinWidth="180" /><ColumnDefinition Width="150" /><ColumnDefinition Width="2*" /><ColumnDefinition Width="150" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="1" Text="DEVICE" FontSize="10" FontWeight="SemiBold" Style="{StaticResource MutedText}" />
+                    <TextBlock Grid.Column="2" Text="ADDRESS" FontSize="10" FontWeight="SemiBold" Style="{StaticResource MutedText}" />
+                    <TextBlock Grid.Column="3" Text="CREATE ENTRIES FOR" FontSize="10" FontWeight="SemiBold" Style="{StaticResource MutedText}" />
+                    <TextBlock Grid.Column="4" Text="LOGIN" FontSize="10" FontWeight="SemiBold" Style="{StaticResource MutedText}" />
+                </Grid>
+                <Border Grid.Row="3" Margin="12,0,12,12" Background="{StaticResource Panel2}" BorderBrush="{StaticResource Border}" BorderThickness="1" CornerRadius="{StaticResource Radius}">
+                    <Grid>
+                        <ListBox x:Name="Rows" views:SmoothScroll.IsEnabled="True" Background="Transparent" BorderThickness="0"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemContainerStyle="{StaticResource FlatRow}"
+                                 VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel" AutomationProperties.Name="Devices found">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="26" /><ColumnDefinition Width="*" MinWidth="180" /><ColumnDefinition Width="150" /><ColumnDefinition Width="2*" /><ColumnDefinition Width="150" />
+                                        </Grid.ColumnDefinitions>
+                                        <CheckBox IsChecked="{Binding Selected}" IsEnabled="{Binding CanSelect}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}" />
+                                        <DockPanel Grid.Column="1" Margin="0,0,10,0">
+                                            <Image DockPanel.Dock="Left" Source="{Binding Icon}" Width="16" Height="16" Margin="0,2,6,0" VerticalAlignment="Top"
+                                                   ToolTip="{Binding Os}" RenderOptions.BitmapScalingMode="HighQuality" />
+                                            <StackPanel>
+                                                <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" BorderThickness="0" Background="Transparent" Padding="0"
+                                                         MinHeight="18" FontWeight="SemiBold" ToolTip="Entry name: click to change it" AutomationProperties.Name="Entry name" />
+                                                <TextBlock Text="{Binding Detail}" Style="{StaticResource MutedText}" FontSize="11" TextTrimming="CharacterEllipsis" ToolTip="{Binding DetailTip}" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                        <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Address}" FontFamily="{StaticResource MonoFont}" FontSize="11" />
+                                            <TextBlock Text="{Binding Where}" Style="{StaticResource MutedText}" FontSize="10" TextTrimming="CharacterEllipsis" ToolTip="{Binding Where}" />
+                                        </StackPanel>
+                                        <ItemsControl Grid.Column="3" ItemsSource="{Binding Services}" VerticalAlignment="Center" Focusable="False">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <ToggleButton Style="{StaticResource ServiceChip}" IsChecked="{Binding Create}" IsEnabled="{Binding CanCreate}" Margin="0,1,4,1"
+                                                                  ToolTip="{Binding Tip}" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="{Binding Label}">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <Path Style="{StaticResource KindIcon}" Tag="{Binding Tag}" Width="14" Height="14" Margin="0,0,4,0" />
+                                                            <TextBlock Text="{Binding Label}" FontSize="11" VerticalAlignment="Center" />
+                                                            <TextBlock Text=" ?" FontSize="11" Foreground="{StaticResource Warn}" VerticalAlignment="Center"
+                                                                       Visibility="{Binding Unsure, Converter={StaticResource BoolVisN}}" />
+                                                        </StackPanel>
+                                                    </ToggleButton>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center" ToolTip="{Binding LoginTip}">
+                                            <TextBlock Text="✓" Foreground="{StaticResource Ok}" Margin="0,0,4,0" Visibility="{Binding HasLogin, Converter={StaticResource BoolVisN}}" />
+                                            <TextBlock Text="{Binding Login}" TextTrimming="CharacterEllipsis" MaxWidth="130" Style="{StaticResource MutedText}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock x:Name="EmptyText" Style="{StaticResource MutedText}" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="380"
+                                   Text="Devices show up here as they answer. Every open port is checked by talking its protocol, so only real SSH, RDP and web servers count." />
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+    </DockPanel>
+</Window>
