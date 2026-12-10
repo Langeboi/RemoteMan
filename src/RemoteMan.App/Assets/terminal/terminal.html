@@ -37,6 +37,7 @@
 <script>
   // The Windows app talks to this page over WebView2's chrome.webview. The cross-platform app (?host=av, WebKitGTK
   // on Linux) sends with invokeCSharpAction and calls window.__rmHost(message) to deliver.
+  const avHost = new URLSearchParams(location.search).has('host');
   const host = (() => {
     if (!new URLSearchParams(location.search).has('host') && window.chrome && window.chrome.webview) return window.chrome.webview;
     const listeners = [];
@@ -196,6 +197,11 @@
   document.getElementById('close').onclick = closeFind;
   term.attachCustomKeyEventHandler((e) => {
     if (e.type === 'keydown' && e.ctrlKey && e.shiftKey && (e.key === 'F' || e.key === 'f')) { openFind(); return false; }
+    // WebView2 hands these to the Windows app itself; WebKitGTK keeps them, so the Linux app gets them as a message.
+    if (avHost && e.ctrlKey && e.shiftKey && !e.altKey && /^[esm]$/i.test(e.key)) {
+      if (e.type === 'keydown') { e.preventDefault(); host.postMessage({ t: 'shortcut', k: e.key.toUpperCase() }); }
+      return false;
+    }
     return true;
   });
 

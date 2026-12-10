@@ -172,13 +172,15 @@ public class FallbackHostTests
     [Fact]
     public async Task NoHostAnsweringReportsEachOne()
     {
-        var resolver = new EndpointResolver(Net(new() { ["10.9.6.1"] = null, ["10.9.6.2"] = null })) { Timeout = TimeSpan.FromMilliseconds(300), RememberDead = TimeSpan.Zero };
+        var resolver = new EndpointResolver(Net(new() { ["10.9.6.1"] = null, ["10.9.6.2"] = null })) { Timeout = TimeSpan.FromMilliseconds(1000), RememberDead = TimeSpan.Zero };
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var r = await resolver.ResolveAsync(Ssh("10.9.6.1", "10.9.6.2"));
         Assert.False(r.Success);
         Assert.Equal(2, r.Attempts.Count);
         Assert.All(r.Attempts, a => Assert.Equal("timed out", a.Error));
-        Assert.True(sw.ElapsedMilliseconds < 900, $"{sw.ElapsedMilliseconds} ms");   // was 600: both timeouts back to back
+        // Both hosts are tried at once: about one timeout, where back to back would be two (2000 ms or more).
+        // The wide margin keeps a busy CI runner from failing it.
+        Assert.True(sw.ElapsedMilliseconds < 1900, $"{sw.ElapsedMilliseconds} ms");
     }
 
     [Fact]
