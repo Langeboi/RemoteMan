@@ -1,0 +1,98 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="RemoteMan.Desktop.Views.Editor.TemplatesWindow"
+        x:CompileBindings="False"
+        Title="Templates" Width="820" Height="560" MinWidth="640" MinHeight="420"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Height="28" Background="{DynamicResource Header}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1">
+            <DockPanel Margin="10,0">
+                <TextBlock DockPanel.Dock="Right" Classes="muted" FontSize="11" VerticalAlignment="Center" Text="Shared with everyone on this data source" />
+                <TextBlock Text="Templates" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </DockPanel>
+        </Border>
+        <Border DockPanel.Dock="Bottom" Background="{DynamicResource Header}" BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0" Padding="10,8">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Close" MinWidth="76" IsCancel="True" Click="OnClose" />
+                <TextBlock x:Name="Status" Classes="muted" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+        </Border>
+        <Grid ColumnDefinitions="240,*">
+            <DockPanel Background="{DynamicResource Panel}">
+                <StackPanel DockPanel.Dock="Bottom" Margin="8">
+                    <UniformGrid Columns="2">
+                        <Button Content="New" Margin="0,0,3,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="OnNew" ToolTip.Tip="A new, empty template" />
+                        <Button x:Name="DuplicateButton" Content="Duplicate" Margin="3,0,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="OnDuplicate" />
+                    </UniformGrid>
+                    <Button x:Name="StartersButton" Content="Add starter templates" Margin="0,6,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="OnStarters"
+                            ToolTip.Tip="FortiGate, MikroTik, Cisco IOS switch, Proxmox, Windows Server, Linux server. Change them to match your setup." />
+                </StackPanel>
+                <Border BorderBrush="{DynamicResource Border}" BorderThickness="0,0,1,0">
+                    <Grid>
+                        <ListBox x:Name="TemplateList" Background="Transparent" BorderThickness="0" SelectionChanged="OnListSelection"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,1">
+                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Template.Summary}" Classes="muted" FontSize="11" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock x:Name="EmptyHint" Margin="16" TextWrapping="Wrap" Classes="muted" VerticalAlignment="Top"
+                                   Text="No templates yet. Make one with New, add the starters below, or right-click an entry in the tree and pick Save as template." />
+                    </Grid>
+                </Border>
+            </DockPanel>
+
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="Details" Margin="16,12">
+                    <TextBlock x:Name="DetailHeading" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextStrong}" Margin="0,0,0,10" />
+                    <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+                        <TextBlock Text="Name" Classes="muted" VerticalAlignment="Center" />
+                        <TextBox x:Name="NameBox" Grid.Column="1" Margin="0,2" TextChanged="OnChanged" />
+                        <TextBlock Grid.Row="1" Text="Shown as" Classes="muted" VerticalAlignment="Center" />
+                        <TextBox x:Name="SummaryBox" Grid.Row="1" Grid.Column="1" Margin="0,2" TextChanged="OnChanged"
+                                 ToolTip.Tip="One line under the name in the New menu, e.g. Web GUI on 443 + SSH CLI" />
+                        <TextBlock Grid.Row="2" Text="Makes" Classes="muted" VerticalAlignment="Center" />
+                        <ComboBox x:Name="KindBox" Grid.Row="2" Grid.Column="1" Margin="0,2" HorizontalAlignment="Stretch" SelectionChanged="OnKindChanged" />
+                        <TextBlock Grid.Row="3" Text="Put new entries in" Classes="muted" VerticalAlignment="Center" />
+                        <ComboBox x:Name="FolderBox" Grid.Row="3" Grid.Column="1" Margin="0,2" HorizontalAlignment="Stretch" SelectionChanged="OnChanged" />
+                        <TextBlock Grid.Row="4" Text="Also make" Classes="muted" VerticalAlignment="Top" Margin="0,6,0,0" />
+                        <StackPanel Grid.Row="4" Grid.Column="1" Margin="0,4,0,0">
+                            <CheckBox x:Name="CompanionBox" Content="A second entry for the same host" IsCheckedChanged="OnChanged"
+                                      ToolTip.Tip="For example an SSH entry for a firewall's CLI next to its web GUI entry. It gets the same login and folder." />
+                            <StackPanel x:Name="CompanionRow" Orientation="Horizontal" Margin="20,4,0,0">
+                                <ComboBox x:Name="CompanionKindBox" Width="120" SelectionChanged="OnChanged" />
+                                <TextBlock Text="port" Classes="muted" VerticalAlignment="Center" Margin="10,0,6,0" />
+                                <TextBox x:Name="CompanionPortBox" Width="64" TextChanged="OnChanged" />
+                                <TextBlock Text="name + " Classes="muted" VerticalAlignment="Center" Margin="10,0,6,0" />
+                                <TextBox x:Name="CompanionSuffixBox" Width="90" TextChanged="OnChanged" ToolTip.Tip="Added after the new entry's name, e.g. &quot; CLI&quot; makes fw02 CLI" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Margin="0,14,0,0" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="3" Background="{DynamicResource Panel}">
+                        <StackPanel Margin="12,10">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Edit settings…" Click="OnEditSettings"
+                                        ToolTip.Tip="Opens the entry editor: port, login, linked credential, icon, tags, custom fields, SSH algorithms, RDP and browser options" />
+                                <TextBlock Text="Fills in" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <TextBlock x:Name="FillsIn" Margin="0,8,0,0" TextWrapping="Wrap" LineHeight="19" />
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Margin="0,8,0,0" Classes="muted" FontSize="11" TextWrapping="Wrap"
+                               Text="New entries ask you for a name and host. Leave the host empty in the settings (or {host} in a web address). Changing a template doesn't change entries already made from it." />
+
+                    <StackPanel Orientation="Horizontal" Margin="0,14,0,0" Spacing="6">
+                        <Button x:Name="SaveButton" Content="Save" MinWidth="76" Classes="accent" Click="OnSave" />
+                        <Button x:Name="UseButton" Content="New entry from this" Click="OnUse" />
+                        <Button x:Name="DeleteButton" Content="Delete" Click="OnDelete" />
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</Window>

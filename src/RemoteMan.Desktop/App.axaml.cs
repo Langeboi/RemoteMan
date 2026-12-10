@@ -13,6 +13,9 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        // The shared code was written for WPF, where a text box's Text is never null. Keep it that way here.
+        Views.DeferredCommand.Install();
+        Avalonia.Controls.TextBox.TextProperty.Changed.AddClassHandler<Avalonia.Controls.TextBox>((t, _) => { if (t.Text is null) t.Text = ""; });
         // The shared view models reach the UI thread, clipboard and dialogs through this.
         RemoteMan.App.Platform.Ui.Platform = new AvaloniaPlatform();
         var settings = AppSettings.Load();
