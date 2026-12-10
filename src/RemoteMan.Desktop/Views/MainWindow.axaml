@@ -12,7 +12,7 @@
     <DataTemplate x:Key="TabHeader" x:DataType="vm:SessionViewModel">
       <DockPanel Height="32" Background="Transparent" Margin="12,0,6,0">
         <DockPanel.ContextMenu>
-          <ContextMenu Opening="OnTabMenuOpening">
+          <ContextMenu Opening="OnTabMenuOpening" Opened="OnTabMenuOpened">
             <MenuItem Header="Share this session…" Tag="share" Click="OnShareTab" />
             <MenuItem Header="Stop sharing" Tag="stopshare" Click="OnStopShareTab" />
             <MenuItem Header="Move to other pane" Click="OnTabMove" />
@@ -169,6 +169,31 @@
         </Border>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="12" Margin="0,0,10,0" VerticalAlignment="Center">
           <TextBlock Text="{Binding SessionStatus}" FontSize="11" Classes="muted" VerticalAlignment="Center" />
+          <!-- Zabbix: a small radar, green when connected, red when unreachable, grey while connecting. Click for details. -->
+          <Button x:Name="ZButton" Classes="flat" Width="26" Height="22" Padding="0" IsVisible="{Binding ZabbixActive}" Background="Transparent"
+                  ToolTip.Tip="{Binding ZabbixStatusText}" AutomationProperties.Name="{Binding ZabbixStatusText}">
+            <Path Width="16" Height="16" Stretch="None" StrokeThickness="1.4" StrokeLineCap="Round"
+                  Data="M14.5,8 A6.5,6.5 0 1 1 1.5,8 A6.5,6.5 0 1 1 14.5,8 Z M11,8 A3,3 0 1 1 8,5 M8,8 L12.6,3.4"
+                  Stroke="{Binding ZabbixConnState, Converter={x:Static v:Conv.ConnBrush}}" />
+            <Button.Flyout>
+              <Flyout Placement="TopEdgeAlignedRight">
+                <StackPanel Width="276">
+                  <TextBlock Text="Zabbix" FontWeight="SemiBold" Margin="0,0,0,6" />
+                  <DockPanel>
+                    <Path DockPanel.Dock="Left" Width="16" Height="16" Stretch="None" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round" Margin="0,0,6,0" VerticalAlignment="Top"
+                          Data="{Binding ZabbixStatusTag, Converter={x:Static v:Conv.HealthShape}}" Stroke="{Binding ZabbixStatusTag, Converter={x:Static v:Conv.HealthBrush}}"
+                          IsVisible="{Binding ZabbixStatusTag, Converter={x:Static v:Conv.HealthShown}}" />
+                    <TextBlock Text="{Binding ZabbixStatusText}" TextWrapping="Wrap" />
+                  </DockPanel>
+                  <TextBlock Text="{Binding ZabbixRouteText}" Classes="muted" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0" />
+                  <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,10,0,0">
+                    <Button Content="Settings…" Click="OnZSettings" />
+                    <Button Content="Import hosts…" Click="OnZImport" />
+                  </StackPanel>
+                </StackPanel>
+              </Flyout>
+            </Button.Flyout>
+          </Button>
           <StackPanel Orientation="Horizontal" Spacing="6">
             <Ellipse Width="7" Height="7" Fill="{DynamicResource Ok}" IsVisible="{Binding DataSourceOk}" VerticalAlignment="Center" />
             <Ellipse Width="7" Height="7" Fill="{DynamicResource Warn}" IsVisible="{Binding !DataSourceOk}" VerticalAlignment="Center" />
@@ -198,7 +223,7 @@
             <TreeDataTemplate x:DataType="vm:EntryNode" ItemsSource="{Binding Children}">
               <DockPanel Height="26" Background="Transparent" ToolTip.Tip="{Binding Entry.Description}">
                 <DockPanel.ContextMenu>
-                  <ContextMenu Opening="OnEntryMenuOpening">
+                  <ContextMenu Opening="OnEntryMenuOpening" Opened="OnEntryMenuOpened">
                     <MenuItem Header="Connect" Click="OnMenuConnect" />
                     <MenuItem Header="Share session…" Tag="share" InputGesture="Ctrl+Shift+S" Click="OnMenuShare" />
                     <MenuItem Header="Send in chat" Tag="chat" Click="OnMenuSendInChat" />
@@ -207,6 +232,14 @@
                     <MenuItem Header="Save as template…" Click="OnMenuSaveTemplate" />
                     <MenuItem Header="Add to or remove from Favorites" Click="OnMenuFavorite" />
                     <Separator />
+                    <MenuItem Header="Open in Zabbix" Tag="zbxopen" Click="OnMenuIntegration" />
+                    <MenuItem Header="Link to Zabbix host…" Tag="zbxlink" Click="OnMenuIntegration" />
+                    <MenuItem Header="Change Zabbix link…" Tag="zbxchange" Click="OnMenuIntegration" />
+                    <MenuItem Header="Config backups" Tag="oxbackups" Click="OnMenuIntegration" />
+                    <MenuItem Header="Open in Oxidized" Tag="oxopen" Click="OnMenuIntegration" />
+                    <MenuItem Header="Link to Oxidized device…" Tag="oxlink" Click="OnMenuIntegration" />
+                    <MenuItem Header="Change Oxidized link…" Tag="oxchange" Click="OnMenuIntegration" />
+                    <Separator Tag="intsep" />
                     <MenuItem Header="Copy user name" InputGesture="Ctrl+Shift+U" Click="OnMenuCopyUser" />
                     <MenuItem Header="Copy password" InputGesture="Ctrl+Shift+P" Click="OnMenuCopyPassword" />
                     <Separator />
@@ -215,6 +248,13 @@
                 </DockPanel.ContextMenu>
                 <!-- Right: Zabbix problems on folders, people on this entry, your own session. -->
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" Margin="0,0,8,0" VerticalAlignment="Center">
+                  <!-- Zabbix health on entries; Oxidized: archive glyph when the last backup failed or is over a day old. -->
+                  <Path Width="16" Height="16" Stretch="None" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"
+                        Data="{Binding Health, Converter={x:Static v:Conv.HealthShape}}" Stroke="{Binding Health, Converter={x:Static v:Conv.HealthBrush}}"
+                        IsVisible="{Binding Health, Converter={x:Static v:Conv.HealthShown}}" ToolTip.Tip="{Binding HealthTip}" />
+                  <Path Width="16" Height="16" Stretch="None" StrokeThickness="1.3" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"
+                        Data="{Binding BackupState, Converter={x:Static v:Conv.BackupShape}}" Stroke="{Binding BackupState, Converter={x:Static v:Conv.BackupBrush}}"
+                        IsVisible="{Binding BackupState, Converter={x:Static v:Conv.BackupShown}}" ToolTip.Tip="{Binding BackupTip}" />
                   <Border IsVisible="{Binding HasProblemCount}" Background="{DynamicResource Bad}" CornerRadius="7" Padding="5,0" Height="14"
                           ToolTip.Tip="{Binding HealthTip}">
                     <TextBlock Text="{Binding ProblemCount}" FontSize="10" Foreground="White" VerticalAlignment="Center" />

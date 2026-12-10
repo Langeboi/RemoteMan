@@ -62,15 +62,32 @@ public partial class MainWindow
         menu.Items.Add(Item("Export and backup…", () => Dialogs.RunModal<object?>(new BackupWindow(_vm), this)));
         menu.Items.Add(Item("Restore from backup…", () => Dialogs.RunModal<object?>(new BackupWindow(_vm, section: 2), this)));
         menu.Items.Add(Preferences());
-        if (_vm.Chat.IsAvailable) menu.Items.Add(Item("Chat GIFs (GIPHY)…", OpenGiphySettings));
+        menu.Items.Add(Integrations());
         menu.Items.Add(Item("Theme…", OpenTheme));
         menu.Items.Add(new Separator());
         menu.Items.Add(Updates());
+        menu.Items.Add(Item("What's new", () => _vm.OpenWhatsNew()));
         menu.Items.Add(Item("Release notes", () => OpenUrl(AppInfo.ReleasesUrl)));
         menu.Items.Add(new MenuItem { Header = $"RemoteMan {AppInfo.CurrentVersion}", IsEnabled = false });
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("Exit", Close));
         if (sender is Control c) menu.ShowAt(c);
+    }
+
+    private MenuItem Integrations()
+    {
+        var m = new MenuItem { Header = "Integrations" };
+        m.Items.Add(Item("Zabbix settings…", () => _vm.ZabbixSettingsCommand.Execute(null)));
+        if (_vm.ZabbixActive) m.Items.Add(Item("Import from Zabbix…", () => _vm.ImportFromZabbixCommand.Execute(null)));
+        m.Items.Add(new Separator());
+        m.Items.Add(Item("Oxidized settings…", () => _vm.OxidizedSettingsCommand.Execute(null)));
+        m.Items.Add(Item("Oxidized device list…", () => _vm.OxidizedDevicesCommand.Execute(null)));
+        if (_vm.Chat.IsAvailable)
+        {
+            m.Items.Add(new Separator());
+            m.Items.Add(Item("Chat GIFs (GIPHY)…", OpenGiphySettings));
+        }
+        return m;
     }
 
     private MenuItem Preferences()
