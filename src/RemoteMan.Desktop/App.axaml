@@ -10,5 +10,33 @@
   <Application.Styles>
     <FluentTheme />
     <StyleInclude Source="avares://remoteman/Theme/Styles.axaml" />
-  </Application.Styles>
+      <!-- Tabs and segmented choices, used by the entry editor and the settings windows. -->
+    <Style Selector="RadioButton.segment">
+      <Setter Property="Margin" Value="0,0,-1,4" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="b" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="{StaticResource Radius}" Padding="10,4">
+            <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+    </Style>
+    <Style Selector="RadioButton.segment:pointerover /template/ Border#b"><Setter Property="Background" Value="{DynamicResource Hover}" /></Style>
+    <Style Selector="RadioButton.segment:checked /template/ Border#b"><Setter Property="Background" Value="{DynamicResource Select}" /><Setter Property="BorderBrush" Value="{DynamicResource Accent}" /></Style>
+    <Style Selector="RadioButton.segment:checked"><Setter Property="Foreground" Value="{DynamicResource TextStrong}" /></Style>
+    <Style Selector="RadioButton.tab">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="b" Background="Transparent" Padding="14,7" BorderBrush="Transparent" BorderThickness="0,0,0,2">
+            <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+    </Style>
+    <Style Selector="RadioButton.tab:pointerover"><Setter Property="Foreground" Value="{DynamicResource Text}" /></Style>
+    <Style Selector="RadioButton.tab:checked /template/ Border#b"><Setter Property="BorderBrush" Value="{DynamicResource Accent}" /></Style>
+    <Style Selector="RadioButton.tab:checked"><Setter Property="Foreground" Value="{DynamicResource TextStrong}" /></Style>
+</Application.Styles>
 </Application>

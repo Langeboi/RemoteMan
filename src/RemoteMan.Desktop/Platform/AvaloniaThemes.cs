@@ -13,6 +13,7 @@ namespace RemoteMan.Desktop.Platform;
 public static class AvaloniaThemes
 {
     public static ThemeDef Current { get; private set; } = ThemeCatalog.Find(null);
+    public static Shading CurrentShading { get; private set; } = Shading.Subtle;
     private static readonly Dictionary<string, IBrush> Brushes = new();
 
     private static readonly Dictionary<string, string> BrushNames = new() { ["Button"] = "ButtonBg" };
@@ -22,6 +23,7 @@ public static class AvaloniaThemes
     public static void Apply(IResourceDictionary target, string? id, Shading shading)
     {
         var theme = Current = ThemeCatalog.Find(id);
+        CurrentShading = shading;
         var colors = theme.Resolve();
         foreach (var (key, rgb) in colors)
         {

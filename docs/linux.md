@@ -64,6 +64,18 @@ RDP tab through X11.
   they run the same code as on Windows.
 - External tools: VNC opens in TigerVNC, RealVNC, TightVNC or Remmina. Browse files opens FileZilla. Ping and
   PowerShell open in your terminal. WinBox uses the native Linux WinBox 4.
+- **The ☰ menu** at the top right: duplicate, delete, copy the login, templates, the password generator
+  (Ctrl+Shift+G), data sources, account, import, export and backup, restore, preferences, theme, updates and release
+  notes.
+- **Theme picker**: the same themes, shadings and terminal colours as Windows. A theme change asks to restart the app.
+- **Data source manager**, including the Users tab for PostgreSQL logins, and the data source picker on the tree
+  header (switch source, account, expand or collapse all).
+- **Account sign-in** for RemoteMan server data sources, with the vault passphrase prompt.
+- **Import** from Remote Desktop Manager exports, .rdp files and PuTTY (read from `~/.putty/sessions` or a .reg file).
+- **Export, automatic backup and restore** of .rmx files.
+- **First-run setup**, the same steps as Windows. Run it again from ☰ > Preferences.
+- **Updates**: the app checks the release page (stable or test channel), downloads the .deb or Arch package and
+  installs it through `pkexec`. Without `pkexec` it shows the install command to copy.
 
 ## Coming in the next test builds
 
@@ -71,8 +83,8 @@ These screens have Windows versions that haven't been redrawn for Linux yet. Unt
 note:
 
 - Chat, sharing a terminal tab, the share bar
-- Zabbix, Oxidized and config backups screens, network scan, import and backup
-- Settings, theme picker, data source manager, the MCP / AI page, What's new
+- Zabbix, Oxidized and config backups screens, network scan
+- The MCP / AI page, What's new
 
 ## Differences from Windows that stay
 
@@ -83,7 +95,7 @@ Some Windows features have no Linux equivalent. Where a close substitute exists,
 | Sharing the picture of an RDP tab with teammates (Windows Desktop Sharing) | No Linux equivalent yet. Sharing SSH tabs works the same. |
 | "Windows login" (single sign-on) for RDP, web and SQL Server | The entry needs a saved login. Kerberos (`kinit`) may stand in where it's set up, but it isn't tested yet. |
 | Dropping files straight onto the remote desktop | Drop them on the strip at the top of the RDP tab. They appear in `\\tsclient\RemoteMan`. Copying and pasting files works too. |
-| Code-signed installer and automatic updates (Velopack) | Updates come as a new .deb or Arch package from the release page. |
+| Code-signed installer and automatic updates (Velopack) | The app downloads the new .deb or Arch package and installs it with `pkexec` (it asks for your password). |
 | Passwords protected with Windows DPAPI | Passwords are protected with a key kept in the desktop keyring. Passwords saved on Windows in a local data source can't be read on Linux. Shared data sources that use a vault passphrase work on both. |
 | UltraVNC | Not available for Linux. VNC opens in TigerVNC, RealVNC, TightVNC or Remmina. |
 | PowerShell remoting (WinRM) to Windows hosts | Needs PowerShell 7 with the PSWSMan module on Linux. |
