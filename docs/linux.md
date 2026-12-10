@@ -74,6 +74,14 @@ RDP tab through X11.
 - **Import** from Remote Desktop Manager exports, .rdp files and PuTTY (read from `~/.putty/sessions` or a .reg file).
 - **Export, automatic backup and restore** of .rmx files.
 - **First-run setup**, the same steps as Windows. Run it again from ☰ > Preferences.
+- **Team chat** on shared data sources: direct messages, groups and Everyone, # links to entries (with Connect and
+  Show in tree), code blocks, files and pictures (attach, drop or paste), animated GIFs and the GIPHY picker. The chat
+  button in the title bar shows unread messages; Ctrl+Shift+M opens it, and clicking someone's avatar starts a chat.
+- **Pop-up cards** in the bottom-right corner: chat messages while chat is closed, connection problems with Retry,
+  Edit entry and Details, and shared-session invites with Join.
+- **Sharing a terminal tab** with teammates (right-click the tab or the entry, or Ctrl+Shift+S): the amber share bar
+  shows who's watching and who has control; give control, take it back, ask for it, invite more people, or stop.
+  Joining a teammate's shared terminal opens it in a tab.
 - **Updates**: the app checks the release page (stable or test channel), downloads the .deb or Arch package and
   installs it through `pkexec`. Without `pkexec` it shows the install command to copy.
 
@@ -82,7 +90,6 @@ RDP tab through X11.
 These screens have Windows versions that haven't been redrawn for Linux yet. Until they are, their tabs show a short
 note:
 
-- Chat, sharing a terminal tab, the share bar
 - Zabbix, Oxidized and config backups screens, network scan
 - The MCP / AI page, What's new
 
@@ -92,7 +99,7 @@ Some Windows features have no Linux equivalent. Where a close substitute exists,
 
 | Windows | Linux |
 |---|---|
-| Sharing the picture of an RDP tab with teammates (Windows Desktop Sharing) | No Linux equivalent yet. Sharing SSH tabs works the same. |
+| Sharing the picture of an RDP tab with teammates, or watching one shared from Windows (Windows Desktop Sharing) | No Linux equivalent yet. Sharing terminal tabs works the same both ways. |
 | "Windows login" (single sign-on) for RDP, web and SQL Server | The entry needs a saved login. Kerberos (`kinit`) may stand in where it's set up, but it isn't tested yet. |
 | Dropping files straight onto the remote desktop | Drop them on the strip at the top of the RDP tab. They appear in `\\tsclient\RemoteMan`. Copying and pasting files works too. |
 | Code-signed installer and automatic updates (Velopack) | The app downloads the new .deb or Arch package and installs it with `pkexec` (it asks for your password). |

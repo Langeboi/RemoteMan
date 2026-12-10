@@ -62,6 +62,7 @@ public partial class MainWindow
         menu.Items.Add(Item("Export and backup…", () => Dialogs.RunModal<object?>(new BackupWindow(_vm), this)));
         menu.Items.Add(Item("Restore from backup…", () => Dialogs.RunModal<object?>(new BackupWindow(_vm, section: 2), this)));
         menu.Items.Add(Preferences());
+        if (_vm.Chat.IsAvailable) menu.Items.Add(Item("Chat GIFs (GIPHY)…", OpenGiphySettings));
         menu.Items.Add(Item("Theme…", OpenTheme));
         menu.Items.Add(new Separator());
         menu.Items.Add(Updates());

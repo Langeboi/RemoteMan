@@ -12,7 +12,9 @@
     <DataTemplate x:Key="TabHeader" x:DataType="vm:SessionViewModel">
       <DockPanel Height="32" Background="Transparent" Margin="12,0,6,0">
         <DockPanel.ContextMenu>
-          <ContextMenu>
+          <ContextMenu Opening="OnTabMenuOpening">
+            <MenuItem Header="Share this session…" Tag="share" Click="OnShareTab" />
+            <MenuItem Header="Stop sharing" Tag="stopshare" Click="OnStopShareTab" />
             <MenuItem Header="Move to other pane" Click="OnTabMove" />
             <Separator />
             <MenuItem Header="Close" InputGesture="Ctrl+W" Click="OnTabClose" />
@@ -123,13 +125,25 @@
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:PresenceChip">
                 <Border Width="24" Height="24" CornerRadius="12" Background="{Binding Color, Converter={x:Static v:Conv.HexBrush}}"
-                        BorderBrush="{DynamicResource Panel}" BorderThickness="2" ToolTip.Tip="{Binding ToolTip}">
+                        BorderBrush="{DynamicResource Panel}" BorderThickness="2" ToolTip.Tip="{Binding ToolTip}" Cursor="Hand"
+                        PointerReleased="OnAvatarClick">
                   <TextBlock Text="{Binding Initials}" FontSize="9" FontWeight="Bold" Foreground="#111"
                              HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+          <ToggleButton Classes="flat" Width="30" Height="28" Margin="0,0,4,0" IsChecked="{Binding Chat.IsOpen}"
+                        IsVisible="{Binding Chat.IsAvailable}" ToolTip.Tip="Chat (Ctrl+Shift+M)">
+            <Panel>
+              <Path Classes="icon muted" Data="M1.5,2.5 H14.5 V10.5 H6 L3,13.5 V10.5 H1.5 Z" />
+              <Border Background="{DynamicResource Accent}" CornerRadius="7" MinWidth="14" Height="14" Padding="3,0"
+                      HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-6,-9,0" IsVisible="{Binding Chat.HasUnread}">
+                <TextBlock Text="{Binding Chat.UnreadText}" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource OnAccent}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+            </Panel>
+          </ToggleButton>
           <Button Classes="bar" Click="OnMoreMenu" ToolTip.Tip="More: data sources, import, backup, preferences, theme, updates" Margin="0,0,8,0">
             <Path Classes="icon muted" Data="M2.5,4 h11 M2.5,8 h11 M2.5,12 h11" />
           </Button>
@@ -147,7 +161,7 @@
     </Border>
 
     <!-- Status bar -->
-    <Border DockPanel.Dock="Bottom" Height="26" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0">
+    <Border x:Name="StatusBar" DockPanel.Dock="Bottom" Height="26" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0">
       <DockPanel>
         <Border DockPanel.Dock="Left" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,1,0" Padding="8,0">
           <TextBox x:Name="QuickHost" Width="170" Height="20" MinHeight="20" Padding="5,1" FontSize="11" VerticalAlignment="Center"
@@ -166,7 +180,7 @@
       </DockPanel>
     </Border>
 
-    <Grid ColumnDefinitions="280,4,*">
+    <Grid x:Name="Body" ColumnDefinitions="280,4,*,Auto">
       <!-- Navigation -->
       <DockPanel Background="{DynamicResource Panel}">
         <Border DockPanel.Dock="Top" Height="30" Padding="12,0" BorderBrush="{DynamicResource BorderSoft}" BorderThickness="0,0,0,1">
@@ -184,8 +198,10 @@
             <TreeDataTemplate x:DataType="vm:EntryNode" ItemsSource="{Binding Children}">
               <DockPanel Height="26" Background="Transparent" ToolTip.Tip="{Binding Entry.Description}">
                 <DockPanel.ContextMenu>
-                  <ContextMenu>
+                  <ContextMenu Opening="OnEntryMenuOpening">
                     <MenuItem Header="Connect" Click="OnMenuConnect" />
+                    <MenuItem Header="Share session…" Tag="share" InputGesture="Ctrl+Shift+S" Click="OnMenuShare" />
+                    <MenuItem Header="Send in chat" Tag="chat" Click="OnMenuSendInChat" />
                     <MenuItem Header="Edit…" InputGesture="F2" Click="OnMenuEdit" />
                     <MenuItem Header="Duplicate" InputGesture="Ctrl+D" Click="OnMenuDuplicate" />
                     <MenuItem Header="Save as template…" Click="OnMenuSaveTemplate" />
@@ -246,6 +262,8 @@
           </ItemsControl>
         </Grid>
       </Border>
+      <!-- Team chat: a column of its own on the right, so it can stay open beside a session. -->
+      <Border x:Name="ChatHost" Grid.Column="3" Width="340" IsVisible="{Binding Chat.IsOpen}" />
     </Grid>
   </DockPanel>
 
