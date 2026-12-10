@@ -101,7 +101,9 @@
         let on = r.sgr.split(';'), off = ['39'];
         if (on.includes('1')) { if (bold || dim) on = on.filter(x => x !== '1'); else off.push('22'); }
         if (on.includes('4')) { if (ul) on = on.filter(x => x !== '4'); else off.push('24'); }
-        out += text.slice(pos, best.index) + '\x1b[' + on.join(';') + 'm' + best[0] + '\x1b[' + off.join(';') + 'm';
+        // Nothing left to add (bold or underline already on): leave the match as it is. An empty SGR would reset.
+        out += on.length ? text.slice(pos, best.index) + '\x1b[' + on.join(';') + 'm' + best[0] + '\x1b[' + off.join(';') + 'm'
+                         : text.slice(pos, best.index + best[0].length);
         pos = best.index + best[0].length;
       }
       return out + text.slice(pos);

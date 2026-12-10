@@ -16,8 +16,16 @@ public sealed record HighlightRule(string Id, string Name, string Example, strin
     public bool Underline => Sgr.Split(';').Contains("4");
 }
 
-/// <summary>A named set of rules, picked in More > Theme or the terminal's look menu.</summary>
-public sealed record HighlightPreset(string Name, string Description, string[] Rules);
+/// <summary>A named set of rules, picked in More > Theme or the terminal's look menu. <paramref name="Rules"/> names
+/// rules from <see cref="TerminalHighlight.Rules"/>; a preset with <paramref name="OwnRules"/> (the MobaXterm ones)
+/// brings its own keyword lists and colours instead, all on to start with.</summary>
+public sealed record HighlightPreset(string Name, string Description, string[] Rules, HighlightRule[]? OwnRules = null)
+{
+    /// <summary>The rules this preset can switch on, in priority order.</summary>
+    public IReadOnlyList<HighlightRule> Available => OwnRules ?? TerminalHighlight.Rules;
+
+    public IEnumerable<string> OnByDefault => OwnRules?.Select(r => r.Id) ?? Rules;
+}
 
 /// <summary>
 /// Terminal text highlighting, like MobaXterm's: errors red, warnings yellow, IPs, MACs, URLs, paths, dates and
@@ -63,6 +71,42 @@ public static class TerminalHighlight
             @"(?<![\w.:/-])(?:0x[0-9a-f]+|\d+(?:\.\d+)?(?:%|ms|[kmgt]i?b)?)(?![\w.:/])", false, "33", "#E8C547"),
     ];
 
+    // MobaXterm's built-in syntax profiles, as close as its keyword lists and colours go. Plain ANSI colours,
+    // like MobaXterm, so they follow the terminal theme.
+    private const string Ipv4 = @"(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:/\d{1,2})?(?!\w|\.\d)";
+
+    private static readonly HighlightRule[] MobaStandard =
+    [
+        new("moba-url", "Web addresses (underlined)", "https://10.0.0.5/admin",
+            @"\b(?:https?|ftps?|sftp|ssh|file)://[^\s""'<>`]*[^\s""'<>`.,;:!?)\]}]", false, "4", "#DDE1E6"),
+        new("moba-address", "Addresses, localhost, null, none", "192.168.1.10, localhost, null",
+            Ipv4 + @"|\b(?:localhost|null|none|nil|undefined)\b", false, "35", "#C873F0"),
+        new("moba-error", "Errors (red)", "error, failed, denied, invalid, corrupt",
+            @"\b(?:errors?|fail(?:s|ed|ure)?|fatal|denied|invalid|corrupt(?:ed)?|refused|rejected|unreachable|abort(?:ed)?|critical|crit|exception|illegal|bad|wrong|killed|timed? ?out|panic|segfault)\b", false, "31", "#F0525A"),
+        new("moba-warning", "Warnings (yellow)", "warning, not found, deprecated, could not",
+            @"\b(?:warn(?:ing)?s?|not found|deprecated|unexpected|could not|cannot|can't|unable to|unknown|missing|ignored|skipped|retry(?:ing)?|expired)\b", false, "33", "#E8C547"),
+        new("moba-ok", "OK words (green)", "ok, enabled, connected, successful",
+            @"\b(?:ok|okay|enabled|connected|success(?:ful(?:ly)?)?|succeeded|passed|done|accepted|established|active|running|online|true|yes)\b", false, "32", "#4EC95A"),
+        new("moba-info", "Info words (cyan)", "info, note, loading, starting",
+            @"\b(?:info|information|note|notice|loading|starting|started|stopping|stopped|reading|writing|waiting|debug)\b", false, "36", "#2BC8D6"),
+    ];
+
+    private static readonly HighlightRule[] MobaCisco =
+    [
+        new("moba-comment", "! lines (blue)", "! interface config",
+            @"(?<=^|[\r\n])![^\r\n]*", false, "34", "#3B9CFF"),
+        new("moba-down", "Down states (red)", "down, shutdown, disabled, err-disabled",
+            @"\b(?:administratively down|down|shutdown|disabled|err-?disabled|errdisable|notconnect|errors?|fail(?:ed|ure)?|deny|denied|blocking|inactive|invalid)\b", false, "31", "#F0525A"),
+        new("moba-up", "Up states (green)", "up, enabled, connected, ok",
+            @"\b(?:up|enabled|connected|ok|permit|forwarding|full|established|active)\b", false, "32", "#4EC95A"),
+        new("moba-names", "Interfaces, VLANs, MACs (yellow)", "Gi1/0/24, Vlan10, 001a.2b3c.4d5e, localhost",
+            @"(?<![\w:.-])(?:[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}|[0-9a-f]{2}(?::[0-9a-f]{2}){5}|[0-9a-f]{2}(?:-[0-9a-f]{2}){5})(?![\w:.-])|\blocalhost\b|\b(?:(?:Hundred|Forty|Twenty[Ff]ive|Ten)?Gig(?:abit)?E(?:thernet)?|FastEthernet|Ethernet|Port-channel|Vlan|Loopback|Tunnel|Serial|Dialer|BVI|Hu|Fo|Twe|Te|Gi|Fa|Eth|Et|Po|Vl|Lo|Tu|Se|Mgmt)\d+(?:[/:.]\d+)*\b", false, "33", "#E8C547"),
+        new("moba-config", "Config keywords (magenta)", "interface, switchport, logging, hostname",
+            @"\b(?:interface|class|class-map|policy-map|logging|switchport|hostname|router|vlan|access-list|description|line|banner|snmp-server|ntp|aaa|username|enable|service|spanning-tree|crypto|network|neighbor|channel-group|trunk|access|mode|native|allowed)\b", false, "35", "#C873F0"),
+        new("moba-command", "Commands (cyan)", "show, ip address, speed, duplex",
+            @"\b(?:show|route|ip address|ip route|speed|duplex|mtu|bandwidth|encapsulation|no|write|copy|ping|traceroute|configure|terminal|end|exit)\b", false, "36", "#2BC8D6"),
+    ];
+
     public static readonly HighlightPreset[] Presets =
     [
         new("Off", "No highlighting: output appears exactly as the server sends it.", []),
@@ -73,9 +117,14 @@ public static class TerminalHighlight
         new("Logs", "For tail -f and journalctl: log levels, timestamps, errors, warnings, addresses and numbers.",
             ["url", "ipv4", "ipv6", "datetime", "error", "warning", "success", "info", "debug", "path", "number"]),
         new("Everything", "Every rule at once.", Rules.Select(r => r.Id).ToArray()),
+        new("MobaXterm", "MobaXterm's \"Standard keywords\" look: errors red, OK words green, warnings yellow, addresses magenta, info words cyan, URLs underlined.",
+            [], MobaStandard),
+        new("MobaXterm Cisco", "MobaXterm's \"Cisco\" look: down states red, up states green, interfaces and MACs yellow, config words magenta, commands cyan, ! lines blue.",
+            [], MobaCisco),
     ];
 
-    public const string DefaultPreset = "Standard";
+    /// <summary>New installs start without highlighting: output looks exactly as before until a preset is picked.</summary>
+    public const string DefaultPreset = "Off";
 
     public static HighlightPreset FindPreset(string? name) =>
         Presets.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) ?? Presets.First(p => p.Name == DefaultPreset);
@@ -83,11 +132,12 @@ public static class TerminalHighlight
     /// <summary>The rules that are on: the preset's, with the user's own per-rule switches on top. In display order.</summary>
     public static IReadOnlyList<HighlightRule> Enabled(string? preset, IReadOnlyDictionary<string, bool>? overrides = null)
     {
-        var on = FindPreset(preset).Rules.ToHashSet();
+        var p = FindPreset(preset);
+        var on = p.OnByDefault.ToHashSet();
         if (overrides is not null)
             foreach (var (id, value) in overrides)
                 if (value) on.Add(id); else on.Remove(id);
-        return Rules.Where(r => on.Contains(r.Id)).ToList();
+        return p.Available.Where(r => on.Contains(r.Id)).ToList();
     }
 
     /// <summary>What the terminal page needs: one object per rule, in priority order.</summary>
@@ -119,7 +169,7 @@ public static class TerminalHighlight
                 var m = re.Match(text, pos);
                 while (m.Success && m.Length == 0) m = m.NextMatch();
                 if (!m.Success) continue;
-                if (best is null || m.Index < best.Index || m.Index == best.Index && Array.IndexOf(Rules, Owner(m, list)) < Array.IndexOf(Rules, bestRule!))
+                if (best is null || m.Index < best.Index || m.Index == best.Index && Order(rules, Owner(m, list)) < Order(rules, bestRule!))
                 { best = m; bestRule = Owner(m, list); }
             }
             if (best is null) break;
@@ -127,6 +177,12 @@ public static class TerminalHighlight
             pos = best.Index + best.Length;
         }
         return result;
+    }
+
+    private static int Order(IReadOnlyList<HighlightRule> rules, HighlightRule r)
+    {
+        for (var i = 0; i < rules.Count; i++) if (ReferenceEquals(rules[i], r)) return i;
+        return int.MaxValue;
     }
 
     private static HighlightRule Owner(Match m, List<HighlightRule> rules)
