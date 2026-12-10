@@ -78,10 +78,15 @@ public partial class MainWindow : Window
         Opened += async (_, _) =>
         {
             ApplySplit();
+            if (_settings.Active.Hosted is not null) EnsureVaultPassphrase(_settings.Active);
             try { await _vm.InitializeAsync(); }
             catch (Exception ex) { CrashLog.Write(ex, "startup"); _vm.Message = ex.Message; }
+            // The first-run setup picked an import source: open the import window on it once the entries are loaded.
+            if (ImportAfterLoad is { } source) { ImportAfterLoad = null; Dispatcher.UIThread.Post(() => OpenImport(source), DispatcherPriority.Background); }
         };
         Closing += OnClosing;
+        SetUpHostedAccount();
+        Opened += (_, _) => Dispatcher.UIThread.Post(() => _ = CheckForUpdatesAsync(userInitiated: false), DispatcherPriority.ApplicationIdle);
     }
 
     private async void OnClosing(object? sender, WindowClosingEventArgs e)
@@ -131,6 +136,7 @@ public partial class MainWindow : Window
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.K && e.KeyModifiers == KeyModifiers.Control) { Search.Focus(); Search.SelectAll(); e.Handled = true; }
+        else if (e.Key == Key.G && e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift)) { e.Handled = true; Dispatcher.UIThread.Post(OpenPasswordGenerator); }
     }
 
     // ---------------- tree ----------------
