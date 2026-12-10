@@ -65,8 +65,14 @@ public static class Dialogs
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
         var panel = new StackPanel();
         panel.Children.Add(Heading(title));
-        panel.Children.Add(Body(text));
-        if (extra is not null) { extra.Margin = new Thickness(0, 0, 0, 16); panel.Children.Add(extra); }
+        if (text.Length > 0) panel.Children.Add(Body(text));
+        if (extra is not null)
+        {
+            // Asked again after a problem: the same controls, with what was typed, move to the new dialog.
+            if (extra.Parent is Panel old) old.Children.Remove(extra);
+            extra.Margin = new Thickness(0, 0, 0, 16);
+            panel.Children.Add(extra);
+        }
         panel.Children.Add(row);
         var w = Shell(title, panel, extra is null ? 440 : Math.Max(440, (double.IsNaN(extra.Width) ? 400 : extra.Width) + 40));
         for (var i = 0; i < buttons.Length; i++)

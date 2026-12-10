@@ -130,6 +130,9 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+          <Button Classes="bar" Click="OnMoreMenu" ToolTip.Tip="More: data sources, import, backup, preferences, theme, updates" Margin="0,0,8,0">
+            <Path Classes="icon muted" Data="M2.5,4 h11 M2.5,8 h11 M2.5,12 h11" />
+          </Button>
           <Button Classes="caption" Click="OnMinimize" ToolTip.Tip="Minimize">
             <Path Classes="icon muted" Data="M3,8.5 h10" />
           </Button>
@@ -167,7 +170,13 @@
       <!-- Navigation -->
       <DockPanel Background="{DynamicResource Panel}">
         <Border DockPanel.Dock="Top" Height="30" Padding="12,0" BorderBrush="{DynamicResource BorderSoft}" BorderThickness="0,0,0,1">
-          <TextBlock Text="{Binding DataSourceName}" Classes="cap" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+          <Button Classes="flat" Click="OnDataSourcePicker" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="0" Background="Transparent"
+                  ToolTip.Tip="Switch data source" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Text="{Binding DataSourceName}" Classes="cap" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+              <Path Classes="icon muted" Data="M5,6.5 L8,9.5 L11,6.5" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
         </Border>
         <TreeView x:Name="Tree" ItemsSource="{Binding Roots}" SelectionChanged="OnTreeSelectionChanged"
                   Tapped="OnTreeTapped" DoubleTapped="OnTreeDoubleTapped" KeyDown="OnTreeKeyDown">
