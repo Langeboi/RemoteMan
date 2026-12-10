@@ -178,9 +178,9 @@ public sealed class ChatPanel : Border
 
         var stack = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
         stack.Children.Add(Section("GROUPS"));
-        stack.Children.Add(new ItemsControl { ItemsSource = _vm.Groups, ItemTemplate = new FuncDataTemplate<ChatContact>((c, _) => ContactRow(c), true) });
+        stack.Children.Add(new ItemsControl { ItemsSource = _vm.Groups, ItemTemplate = new FuncDataTemplate<ChatContact>((c, _) => c is null ? null : ContactRow(c), false) });
         stack.Children.Add(Section("PEOPLE"));
-        stack.Children.Add(new ItemsControl { ItemsSource = _vm.People, ItemTemplate = new FuncDataTemplate<ChatContact>((c, _) => ContactRow(c), true) });
+        stack.Children.Add(new ItemsControl { ItemsSource = _vm.People, ItemTemplate = new FuncDataTemplate<ChatContact>((c, _) => c is null ? null : ContactRow(c), false) });
         stack.Children.Add(_noPeople);
         var scroll = new ScrollViewer { Content = stack, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         SmoothScroll.SetIsEnabled(scroll, true);
@@ -325,7 +325,7 @@ public sealed class ChatPanel : Border
         BuildGifPicker();
 
         // Messages.
-        var items = new ItemsControl { ItemsSource = _vm.Messages, Margin = new Thickness(10, 6, 10, 10), ItemTemplate = new FuncDataTemplate<ChatMessageItem>((m, _) => MessageRow(m), true) };
+        var items = new ItemsControl { ItemsSource = _vm.Messages, Margin = new Thickness(10, 6, 10, 10), ItemTemplate = new FuncDataTemplate<ChatMessageItem>((m, _) => m is null ? null : MessageRow(m), false) };
         _messagesScroll.Content = items;
         SmoothScroll.SetIsEnabled(_messagesScroll, true);
         DragDrop.SetAllowDrop(_messagesScroll, true);

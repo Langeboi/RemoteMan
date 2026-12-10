@@ -60,9 +60,17 @@ public partial class MainWindow
 
     // ---------------- sharing ----------------
 
+    private static object? MenuContext(ContextMenu menu) =>
+        menu.DataContext ?? menu.PlacementTarget?.DataContext ?? (menu.Parent as Control)?.DataContext;
+
+    // The menus pick up their row's DataContext only once open the first time, so they're set up again when opened.
+    private void OnTabMenuOpened(object? sender, RoutedEventArgs e) => OnTabMenuOpening(sender, new System.ComponentModel.CancelEventArgs());
+    private void OnEntryMenuOpened(object? sender, RoutedEventArgs e) => OnEntryMenuOpening(sender, new System.ComponentModel.CancelEventArgs());
+
     private void OnTabMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (sender is not ContextMenu { DataContext: SessionViewModel s } menu) return;
+        // On the first open the menu hasn't picked up its owner's DataContext yet, so read the owner's.
+        if (sender is not ContextMenu menu || MenuContext(menu) is not SessionViewModel s) return;
         foreach (var item in menu.Items.OfType<MenuItem>())
             item.IsVisible = item.Tag switch
             {
@@ -88,14 +96,63 @@ public partial class MainWindow
 
     private void OnEntryMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        if (sender is not ContextMenu { DataContext: EntryNode n } menu) return;
+        if (sender is not ContextMenu menu || MenuContext(menu) is not EntryNode n) return;
+        // The Zabbix and Oxidized items act on the selected entry, like the rest of the menu.
+        Tree.SelectedItem = n;
+        _vm.Selected = n.IsRoot ? null : n;
+        var connectable = n.Entry.IsConnectable && !n.IsRoot;
+        // The node can hold the entry as it was when the tree was built; the store has the saved links.
+        var saved = _vm.Store?.Entries.FirstOrDefault(x => x.Id == n.Entry.Id) ?? n.Entry;
+        var zbxLinked = !string.IsNullOrEmpty(saved.ZabbixHostId);
+        var oxLinked = !string.IsNullOrEmpty(saved.OxidizedNode);
+        bool Integration(string? tag) => tag switch
+        {
+            "zbxopen" => connectable && _vm.SelectedZabbixLinked,
+            "zbxlink" => connectable && _vm.ZabbixActive && !zbxLinked,
+            "zbxchange" => connectable && _vm.ZabbixActive && zbxLinked,
+            "oxbackups" => connectable && _vm.OxidizedActive,
+            "oxlink" => connectable && _vm.OxidizedActive && !oxLinked,
+            "oxchange" => connectable && _vm.OxidizedActive && oxLinked,
+            "oxopen" => connectable && _vm.SelectedOxidizedLinked,
+            _ => false,
+        };
+        foreach (var sep in menu.Items.OfType<Separator>().Where(s => s.Tag is "intsep"))
+            sep.IsVisible = menu.Items.OfType<MenuItem>().Any(i => i.Tag is string t && Integration(t));
         foreach (var item in menu.Items.OfType<MenuItem>())
             item.IsVisible = item.Tag switch
             {
+                "zbxopen" or "zbxlink" or "zbxchange" or "oxbackups" or "oxopen" or "oxlink" or "oxchange" => Integration((string)item.Tag),
                 "share" => _vm.CanShareSessions && n.Entry.IsConnectable && n.Entry.Kind is RemoteMan.Core.Model.EntryKind.Ssh or RemoteMan.Core.Model.EntryKind.Telnet or RemoteMan.Core.Model.EntryKind.Serial,
                 "chat" => _vm.Chat.IsAvailable && !n.IsRoot,
                 _ => true,
             };
+    }
+
+    private void OnZSettings(object? sender, RoutedEventArgs e)
+    {
+        ZButton.Flyout?.Hide();
+        Dispatcher.UIThread.Post(() => _vm.ZabbixSettingsCommand.Execute(null), DispatcherPriority.Background);
+    }
+
+    private void OnZImport(object? sender, RoutedEventArgs e)
+    {
+        ZButton.Flyout?.Hide();
+        Dispatcher.UIThread.Post(() => _vm.ImportFromZabbixCommand.Execute(null), DispatcherPriority.Background);
+    }
+
+    private void OnMenuIntegration(object? sender, RoutedEventArgs e)
+    {
+        if (MenuNode(sender) is null || sender is not MenuItem { Tag: string tag }) return;
+        System.Windows.Input.ICommand? cmd = tag switch
+        {
+            "zbxopen" => _vm.OpenInZabbixCommand,
+            "zbxlink" or "zbxchange" => _vm.LinkToZabbixCommand,
+            "oxbackups" => _vm.OpenConfigBackupsCommand,
+            "oxopen" => _vm.OpenInOxidizedCommand,
+            "oxlink" or "oxchange" => _vm.LinkToOxidizedCommand,
+            _ => null,
+        };
+        if (cmd is not null) Dispatcher.UIThread.Post(() => cmd.Execute(null), DispatcherPriority.Background);
     }
 
     private void OnMenuShare(object? sender, RoutedEventArgs e)
