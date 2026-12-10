@@ -91,17 +91,14 @@ RDP tab through X11.
   logins, and creates entries with their services.
 - **AI apps (MCP)**: the AI button in the title bar (Ctrl+Shift+A) lets Claude Desktop, Claude Code or VS Code use
   RemoteMan, with the same permissions and activity log as Windows.
+- **SFTP and FTP file tabs**: this computer on the left, the server on the right; drag between them, drag files in from
+  your file manager, or use the arrow buttons. New folder and delete on the server.
+- **Own window or full screen**: entries set to open in their own window (Misc > Open in) get one; F11 switches it to
+  full screen and back.
 - **Gateway**: ☰ > Integrations > Gateway settings takes an invite link, and the Gateway pill in the status bar shows
   the relay, sites, tunnels and traffic, and switches between Auto, Connected and Disconnected.
 - **Updates**: the app checks the release page (stable or test channel), downloads the .deb or Arch package and
   installs it through `pkexec`. Without `pkexec` it shows the install command to copy.
-
-## Coming in the next test builds
-
-These screens have Windows versions that haven't been redrawn for Linux yet. Until they are, their tabs show a short
-note:
-
-- SFTP and FTP file tabs, opening a tab in its own window
 
 ## Differences from Windows that stay
 

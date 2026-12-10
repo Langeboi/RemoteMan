@@ -79,8 +79,7 @@ public partial class MainWindow : Window
             return (yes, remember);
         };
         _vm.AskMove = (title, text) => Dialogs.AskWithRemember(title, text, "Move", "Cancel", "Don't ask again", this);
-        // A tab opened "in its own window": until session windows come to this app, it opens as a tab.
-        _vm.OpenWindow = s => _vm.Sessions.Add(s);
+        _vm.OpenWindow = s => new SessionWindow(s, _vm, this).Show();
         _vm.RevealRequested += (_, node) => Dispatcher.UIThread.Post(() => Tree.SelectedItem = node, DispatcherPriority.Loaded);
         _vm.PropertyChanged += OnVmChanged;
 
