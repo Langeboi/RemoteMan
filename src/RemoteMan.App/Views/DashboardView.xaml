@@ -186,7 +186,7 @@
         </Border>
         <ContentControl Content="{Binding EntryInfo}" Focusable="False" />
     </DockPanel>
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
+    <ScrollViewer views:SmoothScroll.IsEnabled="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
                   Visibility="{Binding ShowingEntry, Converter={StaticResource InvBoolVis}}">
         <StackPanel Margin="20,18,8,10">
             <!-- Heading: data source, state, buttons -->
