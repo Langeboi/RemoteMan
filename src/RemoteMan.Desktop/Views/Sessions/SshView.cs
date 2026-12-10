@@ -393,7 +393,7 @@ public sealed class SshView : Grid
     }
 
     /// <summary>The desktop's download folder (xdg-user-dir), or ~/Downloads.</summary>
-    private static string DownloadsFolder()
+    internal static string DownloadsFolder()
     {
         if (OperatingSystem.IsWindows())
             return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
