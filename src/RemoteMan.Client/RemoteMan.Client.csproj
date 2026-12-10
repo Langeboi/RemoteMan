@@ -19,6 +19,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="RemoteMan" />
-    <InternalsVisibleTo Include="RemoteMan.Desktop" />
+    <InternalsVisibleTo Include="remoteman" />
   </ItemGroup>
 </Project>

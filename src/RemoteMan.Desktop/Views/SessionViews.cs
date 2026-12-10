@@ -1,0 +1,36 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Layout;
+using Avalonia.Media;
+using RemoteMan.App.ViewModels;
+
+namespace RemoteMan.Desktop.Views;
+
+/// <summary>Which view shows which kind of tab.</summary>
+public static class SessionViews
+{
+    public static void Register(DataTemplates templates, MainViewModel main)
+    {
+        templates.Add(new FuncDataTemplate<SessionViewModel>((s, _) => new ComingSoonView(s), supportsRecycling: false));
+    }
+}
+
+/// <summary>A tab whose view hasn't come to this app yet: says so, and offers what does work.</summary>
+public sealed class ComingSoonView : Border
+{
+    public ComingSoonView(SessionViewModel s)
+    {
+        Background = (IBrush?)Application.Current?.FindResource("Bg");
+        BorderBrush = (IBrush?)Application.Current?.FindResource("Border");
+        BorderThickness = new Thickness(1, 0, 1, 1);
+        var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Spacing = 6, MaxWidth = 460 };
+        panel.Children.Add(new TextBlock { Text = s.Title, FontSize = 16, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
+        panel.Children.Add(new TextBlock
+        {
+            Text = "This kind of tab is coming to the Linux app in a later test build.",
+            TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Classes = { "muted" },
+        });
+        Child = panel;
+    }
+}
