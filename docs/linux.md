@@ -48,6 +48,13 @@ RDP tab through X11.
   manager (make, change, starter templates, Save as template on an entry) works as on Windows.
 - **SSH, Telnet and serial tabs**: the same xterm.js terminal as Windows, with jump hosts, port forwards, the session
   log, login scripts, copy on select, paste on right-click, and automatic reconnect.
+  - **Files** (Ctrl+Shift+E): an SFTP side panel on the same login. Browse, upload (button, drag and drop, or paste
+    copied files into the terminal), download to your download folder, delete.
+  - **Snippets** (Ctrl+Shift+S): saved commands, filed by category and group, sent to this tab or to several SSH tabs
+    at once. Add the built-in Debian and MikroTik snippets from the ⋯ menu.
+  - **Broadcast** (Ctrl+Shift+M): type once into several SSH tabs. Esc twice stops it; pasting several lines into
+    several tabs asks first.
+  - **Aa**: terminal theme, font, size, scrollback, text highlighting, find and clear.
 - **RDP tabs**: FreeRDP is docked in the tab and resizes with it, and the remote desktop follows the new size. The
   entry's RDP settings (RD Gateway, multi-monitor full screen, clipboard, drives, sound, microphone, printers,
   colour depth, speed) are passed to FreeRDP. It reconnects automatically when the connection drops.
@@ -63,7 +70,6 @@ RDP tab through X11.
 These screens have Windows versions that haven't been redrawn for Linux yet. Until they are, their tabs show a short
 note:
 
-- SFTP side panel and snippets in SSH tabs, broadcast input
 - Chat, sharing a terminal tab, the share bar
 - Zabbix, Oxidized and config backups screens, network scan, import and backup
 - Settings, theme picker, data source manager, the MCP / AI page, What's new
