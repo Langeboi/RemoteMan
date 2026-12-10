@@ -1,0 +1,667 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:v="clr-namespace:RemoteMan.Desktop.Views.Editor"
+        x:Class="RemoteMan.Desktop.Views.Editor.EntryEditorWindow"
+        x:CompileBindings="False"
+        Title="Edit entry" Width="640" Height="600" MinWidth="520" MinHeight="420"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="{DynamicResource Panel}">
+  <Window.Styles>
+    <Style Selector="TextBlock.label"><Setter Property="Foreground" Value="{DynamicResource Muted}" /><Setter Property="VerticalAlignment" Value="Center" /><Setter Property="Margin" Value="0,3,8,3" /></Style>
+    <Style Selector="TextBlock.hint"><Setter Property="Foreground" Value="{DynamicResource Muted}" /><Setter Property="FontSize" Value="11" /><Setter Property="TextWrapping" Value="Wrap" /><Setter Property="Margin" Value="0,2,0,4" /></Style>
+    <Style Selector="DockPanel > TextBlock.label"><Setter Property="Width" Value="110" /></Style>
+    <Style Selector="HeaderedContentControl.group">
+      <Setter Property="Margin" Value="0,10,0,0" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="{StaticResource Radius}" Padding="10,6,10,10">
+            <StackPanel>
+              <TextBlock Text="{TemplateBinding Header}" Foreground="{DynamicResource Muted}" FontSize="11" Margin="0,0,0,6" />
+              <ContentPresenter Content="{TemplateBinding Content}" />
+            </StackPanel>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="RadioButton.segment">
+      <Setter Property="Margin" Value="0,0,-1,4" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="b" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="{StaticResource Radius}" Padding="10,4">
+            <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+    </Style>
+    <Style Selector="RadioButton.segment:pointerover /template/ Border#b"><Setter Property="Background" Value="{DynamicResource Hover}" /></Style>
+    <Style Selector="RadioButton.segment:checked /template/ Border#b"><Setter Property="Background" Value="{DynamicResource Select}" /><Setter Property="BorderBrush" Value="{DynamicResource Accent}" /></Style>
+    <Style Selector="RadioButton.segment:checked"><Setter Property="Foreground" Value="{DynamicResource TextStrong}" /></Style>
+    <Style Selector="RadioButton.tab">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="b" Background="Transparent" Padding="14,7" BorderBrush="Transparent" BorderThickness="0,0,0,2">
+            <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+    </Style>
+    <Style Selector="RadioButton.tab:pointerover"><Setter Property="Foreground" Value="{DynamicResource Text}" /></Style>
+    <Style Selector="RadioButton.tab:checked /template/ Border#b"><Setter Property="BorderBrush" Value="{DynamicResource Accent}" /></Style>
+    <Style Selector="RadioButton.tab:checked"><Setter Property="Foreground" Value="{DynamicResource TextStrong}" /></Style>
+    <Style Selector="ToggleButton.section">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="8,6" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="ToggleButton.section:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource Hover}" /></Style>
+    <Style Selector="ToggleButton.section:checked /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
+    <Style Selector="ToggleButton.section:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource Hover}" /></Style>
+    <Style Selector="v|SettingsSection">
+      <Setter Property="Margin" Value="0,6,0,0" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="{StaticResource Radius}">
+            <DockPanel>
+              <Border DockPanel.Dock="Top" Background="{DynamicResource Panel2}" CornerRadius="{StaticResource Radius}">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" Content="Folder" Margin="8,0,10,0" VerticalAlignment="Center"
+                            IsVisible="{TemplateBinding CanInherit}"
+                            IsChecked="{Binding IsInherited, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                            ToolTip.Tip="Use the folder's settings for this section. Set them once on the folder (Edit the folder > Advanced)." />
+                  <ToggleButton Classes="section" CornerRadius="0"
+                                IsChecked="{Binding IsOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" Cursor="Hand">
+                    <DockPanel>
+                      <Path Data="{Binding IsOpen, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static v:SettingsSection.Chevron}}"
+                            Stroke="{DynamicResource Muted}" StrokeThickness="1.4" Width="14" Height="8" Margin="0,0,4,0" VerticalAlignment="Center" />
+                      <TextBlock Text="{TemplateBinding Title}" Foreground="{DynamicResource TextStrong}" VerticalAlignment="Center" />
+                      <TextBlock Text="{TemplateBinding Summary}" Foreground="{DynamicResource Muted}" FontSize="11" Margin="10,0,0,0"
+                                 VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                  </ToggleButton>
+                </DockPanel>
+              </Border>
+              <ContentPresenter Content="{TemplateBinding Content}" Margin="10,8,10,10" IsVisible="{TemplateBinding IsOpen}"
+                                IsEnabled="{Binding !IsInherited, RelativeSource={RelativeSource TemplatedParent}}"
+                                Opacity="{Binding IsInherited, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static v:SettingsSection.Dim}}" />
+            </DockPanel>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+  </Window.Styles>
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Height="28" Background="{DynamicResource Header}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1">
+            <DockPanel Margin="10,0">
+                <TextBlock x:Name="OthersEditing" DockPanel.Dock="Right" Foreground="{DynamicResource Presence}" FontSize="11" VerticalAlignment="Center" />
+                <TextBlock x:Name="Heading" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </DockPanel>
+        </Border>
+        <Border DockPanel.Dock="Bottom" Background="{DynamicResource Header}" BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0" Padding="10,8">
+            <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="OK" MinWidth="76" IsDefault="True" Classes="accent" Click="OnOk" />
+                <Button Content="Cancel" MinWidth="76" Margin="6,0,0,0" IsCancel="True" Click="OnCancel" />
+            </StackPanel>
+            <TextBlock x:Name="History" Classes="muted" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0" />
+            </DockPanel>
+        </Border>
+
+        <!-- General / Misc / Advanced -->
+        <Border DockPanel.Dock="Top" Background="{DynamicResource Panel2}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1" Padding="6,0">
+            <StackPanel Orientation="Horizontal">
+                <RadioButton x:Name="TabGeneral" GroupName="tabs" Content="General" Classes="tab" IsChecked="True" IsCheckedChanged="OnTab" />
+                <RadioButton x:Name="TabMisc" GroupName="tabs" Content="Misc" Classes="tab" IsCheckedChanged="OnTab" />
+                <RadioButton x:Name="TabAdvanced" GroupName="tabs" Content="Advanced" Classes="tab" IsCheckedChanged="OnTab" />
+            </StackPanel>
+        </Border>
+
+        <Grid Background="{DynamicResource Panel}">
+        <!-- ===== General: what every entry needs ===== -->
+        <ScrollViewer x:Name="GeneralPage" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="12,10">
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="90" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+                    <TextBlock Text="Name" Classes="label" />
+                    <DockPanel Grid.Column="1">
+                        <Button x:Name="IconButton" DockPanel.Dock="Right" Margin="6,2,0,2" Padding="8,0" Click="OnChangeIcon" ToolTip.Tip="Icon and colour in the tree"
+                                AutomationProperties.Name="Change icon">
+                            <StackPanel Orientation="Horizontal">
+                                <Image x:Name="IconPreview" Width="16" Height="16" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                <TextBlock Text="Icon…" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <TextBox x:Name="NameBox" Margin="0,2" />
+                    </DockPanel>
+                    <TextBlock x:Name="UrlLabel" Grid.Row="1" Text="URL" Classes="label" />
+                    <TextBox x:Name="UrlBox" Grid.Row="1" Grid.Column="1" Margin="0,2" FontFamily="{StaticResource MonoFont}" />
+                    <TextBlock x:Name="CredLabel" Grid.Row="2" Text="Login" Classes="label" />
+                    <ComboBox x:Name="LoginBox" Grid.Row="2" Grid.Column="1" Margin="0,2" DisplayMemberBinding="{Binding Name}" SelectionChanged="OnLoginChanged" />
+                    <ComboBox x:Name="CredBox" Grid.Row="3" Grid.Column="1" Margin="0,2" DisplayMemberBinding="{Binding Name}" />
+                    <TextBlock x:Name="LoginHint" Grid.Row="4" Grid.Column="1" Classes="muted" FontSize="11" Margin="0,2" TextWrapping="Wrap" />
+                </Grid>
+
+                <!-- Hosts with fallback order -->
+                <HeaderedContentControl x:Name="HostsGroup" Classes="group" Header="Hosts (tried in order)">
+                    <StackPanel>
+                        <ItemsControl x:Name="HostsList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,2">
+                                        <TextBlock DockPanel.Dock="Left" Width="66" Text="{Binding Role}" Classes="label" />
+                                        <Button DockPanel.Dock="Right" Content="×" Width="24" Padding="0" HorizontalContentAlignment="Center" Margin="4,0,0,0" ToolTip.Tip="Remove" AutomationProperties.Name="Remove host" Click="OnRemoveHost" />
+                                        <Button DockPanel.Dock="Right" Content="↑" Width="24" Padding="0" HorizontalContentAlignment="Center" Margin="4,0,0,0" ToolTip.Tip="Move up" AutomationProperties.Name="Move host up" Click="OnMoveUp" />
+                                        <TextBox DockPanel.Dock="Right" Width="60" Margin="6,0,0,0" Text="{Binding Port}" FontFamily="{StaticResource MonoFont}" AutomationProperties.Name="Port" />
+                                        <TextBox Text="{Binding Host}" FontFamily="{StaticResource MonoFont}" AutomationProperties.Name="Host" />
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Content="Add fallback" HorizontalAlignment="Left" Margin="0,6,0,0" Click="OnAddHost" />
+                        <TextBlock x:Name="HostsError" Foreground="{DynamicResource Bad}" TextWrapping="Wrap" Margin="0,6,0,0" IsVisible="False" />
+                    </StackPanel>
+                </HeaderedContentControl>
+
+                <HeaderedContentControl x:Name="CredGroup" Classes="group" Header="Login">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,6">
+                            <TextBlock Text="Type" Width="90" Classes="label" />
+                            <WrapPanel>
+                                <RadioButton x:Name="TypePassword" GroupName="ct" Content="Username and password" Classes="segment" IsCheckedChanged="OnCredTypeChanged" />
+                                <RadioButton x:Name="TypeKey" GroupName="ct" Content="SSH key" Classes="segment" IsCheckedChanged="OnCredTypeChanged" />
+                                <RadioButton x:Name="TypeCert" GroupName="ct" Content="Certificate file" Classes="segment" IsCheckedChanged="OnCredTypeChanged" />
+                                <RadioButton x:Name="TypeSecret" GroupName="ct" Content="Secret or API key" Classes="segment" IsCheckedChanged="OnCredTypeChanged" />
+                            </WrapPanel>
+                        </DockPanel>
+                        <DockPanel x:Name="UserRow" Margin="0,2">
+                            <TextBlock Text="User name" Width="90" Classes="label" />
+                            <TextBox x:Name="UserBox" />
+                        </DockPanel>
+                        <DockPanel x:Name="DomainRow" Margin="0,2">
+                            <TextBlock Text="Domain" Width="90" Classes="label" />
+                            <TextBox x:Name="DomainBox" ToolTip.Tip="Used for RDP. Leave empty for local accounts, SSH and web." />
+                        </DockPanel>
+                        <DockPanel x:Name="KeyRow" Margin="0,2">
+                            <TextBlock Text="Private key" Width="90" Classes="label" VerticalAlignment="Top" />
+                            <StackPanel>
+                                <TextBox x:Name="KeyBox" Height="80" AcceptsReturn="True" TextWrapping="NoWrap" VerticalContentAlignment="Top"
+                                         FontFamily="{StaticResource MonoFont}" FontSize="10"
+                                         ToolTip.Tip="Paste an OpenSSH, PEM or PuTTY (.ppk) key. Leave empty to keep the stored key." />
+                                <WrapPanel Margin="0,4,0,0">
+                                    <Button Content="Import key file…" Click="OnImportKey" Margin="0,0,6,0" />
+                                    <Button Content="Generate new key…" Click="OnGenerateKey" Margin="0,0,6,0" />
+                                    <Button Content="Copy public key" Click="OnCopyPublicKey" />
+                                </WrapPanel>
+                                <CheckBox x:Name="KeyFromDisk" Content="Use a key file on this computer instead (only the path is stored)" Margin="0,6,0,0" IsCheckedChanged="OnKeyFromDisk" />
+                                <DockPanel x:Name="KeyPathRow" Margin="0,2">
+                                    <Button DockPanel.Dock="Right" Content="Browse…" Margin="6,0,0,0" Click="OnBrowseKeyPath" />
+                                    <TextBox x:Name="KeyPathBox" FontFamily="{StaticResource MonoFont}" FontSize="11" />
+                                </DockPanel>
+                            </StackPanel>
+                        </DockPanel>
+                        <DockPanel x:Name="CertRow" Margin="0,2">
+                            <TextBlock Text="Certificate" Width="90" Classes="label" />
+                            <Button DockPanel.Dock="Right" Content="Browse…" Margin="6,0,0,0" Click="OnBrowseCert" />
+                            <TextBox x:Name="CertBox" IsReadOnly="True" FontFamily="{StaticResource MonoFont}" FontSize="11"
+                                     ToolTip.Tip=".pfx or .p12, stored encrypted. For web portals and gateways that ask for a client certificate." />
+                        </DockPanel>
+                        <DockPanel x:Name="PasswordRow" Margin="0,2">
+                            <TextBlock x:Name="PasswordLabel" Text="Password" Width="90" Classes="label" />
+                            <Button x:Name="GeneratePasswordButton" DockPanel.Dock="Right" Content="Generate…" Margin="6,0,0,0" Click="OnGeneratePassword"
+                                    ToolTip.Tip="Password generator (Ctrl+G)" AutomationProperties.Name="Password generator" />
+                            <TextBox PasswordChar="●" x:Name="PasswordBox" ToolTip.Tip="Leave empty to keep the stored one" TextChanged="OnPasswordTyped" />
+                        </DockPanel>
+                        <TextBlock x:Name="GeneratedHint" Classes="muted" FontSize="11" Margin="90,0,0,2" IsVisible="False" />
+                        <DockPanel x:Name="PassphraseRow" Margin="0,2">
+                            <TextBlock Text="Passphrase" Width="90" Classes="label" />
+                            <TextBox PasswordChar="●" x:Name="PassphraseBox" />
+                        </DockPanel>
+                        <TextBlock x:Name="CertInfo" Classes="muted" FontSize="11" Margin="90,2,0,2" TextWrapping="Wrap" />
+                        <DockPanel x:Name="TotpRow" Margin="0,2">
+                            <TextBlock Text="2FA secret" Width="90" Classes="label" />
+                            <Button DockPanel.Dock="Right" x:Name="TotpCopy" Content="Copy code" Margin="6,0,0,0" Click="OnCopyTotp" ToolTip.Tip="Copy the current code (clears from the clipboard)" />
+                            <TextBlock DockPanel.Dock="Right" x:Name="TotpNow" Margin="8,0,0,0" VerticalAlignment="Center" FontFamily="{StaticResource MonoFont}" FontSize="14" Foreground="{DynamicResource TextStrong}" />
+                            <TextBox PasswordChar="●" x:Name="TotpBox" TextChanged="OnTotpChanged" AutomationProperties.Name="2FA secret"
+                                         ToolTip.Tip="The setup key under the QR code, an otpauth:// link, or paste a screenshot of the QR code. Leave empty to keep the stored one." />
+                        </DockPanel>
+                        <DockPanel x:Name="TotpTools" Margin="90,0,0,2">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="Paste QR" Margin="6,0,0,0" Click="OnTotpFromClipboard"
+                                        ToolTip.Tip="Read the QR code from a copied screenshot or a copied image file" />
+                                <Button Content="QR image…" Margin="6,0,0,0" Click="OnTotpFromFile" ToolTip.Tip="Read the QR code from a saved screenshot or image" />
+                                <Button x:Name="TotpRemove" Content="Remove" Margin="6,0,0,0" Click="OnTotpRemove" ToolTip.Tip="Turn off the 2FA code for this login" />
+                            </StackPanel>
+                            <TextBlock x:Name="TotpInfo" Classes="muted" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                        <CheckBox x:Name="AskPasswordBox" Content="Ask for the password when connecting instead of storing it" Margin="90,4,0,0" />
+                        <DockPanel x:Name="NotesRow" Margin="0,2">
+                            <TextBlock Text="Notes" Width="90" Classes="label" VerticalAlignment="Top" />
+                            <TextBox x:Name="NotesBox" Height="50" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" />
+                        </DockPanel>
+                        <CheckBox x:Name="SaveAsCredential" Content="Save as a reusable credential too" Margin="90,6,0,0" />
+                    </StackPanel>
+                </HeaderedContentControl>
+
+                <HeaderedContentControl x:Name="SerialGroup" Classes="group" Header="Serial port">
+                    <StackPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Port" Width="90" Classes="label" />
+                            <ComboBox x:Name="SerialPortBox" Width="160" HorizontalAlignment="Left" IsEditable="True" ToolTip.Tip="The COM port of the console cable (Device Manager lists it)" />
+                        </DockPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Speed (baud)" Width="90" Classes="label" />
+                            <ComboBox x:Name="SerialBaudBox" Width="160" HorizontalAlignment="Left" IsEditable="True" />
+                        </DockPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Data bits" Width="90" Classes="label" />
+                            <ComboBox x:Name="SerialDataBox" Width="70" HorizontalAlignment="Left" />
+                            <TextBlock Text="Parity" Classes="label" Margin="12,0,6,0" />
+                            <ComboBox x:Name="SerialParityBox" Width="80" HorizontalAlignment="Left" />
+                            <TextBlock Text="Stop bits" Classes="label" Margin="12,0,6,0" />
+                            <ComboBox x:Name="SerialStopBox" Width="70" HorizontalAlignment="Left" />
+                        </DockPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Flow control" Width="90" Classes="label" />
+                            <ComboBox x:Name="SerialFlowBox" Width="160" HorizontalAlignment="Left" />
+                        </DockPanel>
+                        <TextBlock Text="Most switches, routers and firewalls use 9600 8N1 without flow control; some newer ones use 115200." Classes="muted" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
+                    </StackPanel>
+                </HeaderedContentControl>
+
+                <HeaderedContentControl x:Name="ProxmoxGroup" Classes="group" Header="Proxmox console">
+                    <StackPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Node" Width="90" Classes="label" />
+                            <TextBox x:Name="PveNode" Width="160" HorizontalAlignment="Left" ToolTip.Tip="The Proxmox node the guest runs on, for example pve" />
+                        </DockPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="VM / CT ID" Width="90" Classes="label" />
+                            <TextBox x:Name="PveVmId" Width="80" HorizontalAlignment="Left" />
+                            <CheckBox x:Name="PveContainer" Content="Container (LXC)" Margin="12,0,0,0" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <CheckBox x:Name="PveIgnoreCert" Content="Ignore certificate errors" />
+                        <TextBlock Text="Signs in with the entry's login (for example root@pam) and opens the console in a tab. The host is the Proxmox server, port 8006." Classes="muted" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
+                    </StackPanel>
+                </HeaderedContentControl>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- ===== Misc ===== -->
+        <ScrollViewer x:Name="MiscPage" VerticalScrollBarVisibility="Auto" IsVisible="False">
+            <StackPanel Margin="12,10">
+                <DockPanel x:Name="OpenRow" Margin="0,2">
+                            <TextBlock Text="Open in" Width="110" Classes="label" />
+                            <ComboBox x:Name="OpenInBox" Width="230" HorizontalAlignment="Left" ToolTip.Tip="A tab, its own window, or full screen (F11 switches a window to full screen and back)" />
+                        </DockPanel>
+                <DockPanel x:Name="SizeRow" Margin="0,2">
+                            <TextBlock Text="Size" Width="110" Classes="label" />
+                            <ComboBox x:Name="SizeBox" Width="230" HorizontalAlignment="Left" IsEditable="True" ToolTip.Tip="Fit to tab, or a fixed size such as 1600 x 900" />
+                        </DockPanel>
+                <DockPanel x:Name="BrowserRow" Margin="0,2">
+                            <TextBlock Text="Browser" Width="110" Classes="label" />
+                            <ComboBox x:Name="WebBrowser" Width="230" HorizontalAlignment="Left" />
+                        </DockPanel>
+                <DockPanel x:Name="TabColorRow" Margin="0,2">
+                            <TextBlock Text="Tab colour" Width="110" Classes="label" />
+                            <WrapPanel x:Name="TabColors" VerticalAlignment="Center" />
+                        </DockPanel>
+                <DockPanel Margin="0,2">
+                            <TextBlock Text="Tags" Width="110" Classes="label" />
+                            <TextBox x:Name="TagsBox" ToolTip.Tip="Comma separated; the search box finds them" />
+                        </DockPanel>
+                <DockPanel Margin="0,2">
+                            <TextBlock Text="Description" Width="110" Classes="label" VerticalAlignment="Top" Margin="0,5,8,3" />
+                            <TextBox x:Name="DescBox" Height="70" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" ToolTip.Tip="Shown in the info panel" />
+                        </DockPanel>
+                <CheckBox x:Name="FavoriteBox" Content="Favorite (shown at the top of the tree)" Margin="110,6,0,0" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- ===== Advanced: everything else, in closed sections ===== -->
+        <ScrollViewer x:Name="AdvancedPage" VerticalScrollBarVisibility="Auto" IsVisible="False">
+            <StackPanel x:Name="AdvancedList" Margin="12,6,12,10">
+                <TextBlock x:Name="AdvancedHint" Classes="hint" Margin="0,4,0,2"
+                           Text="Open a section to change it. The line next to its name shows what's set. Folder uses the folder's settings for that section." />
+
+                <v:SettingsSection x:Name="SecConnection" Title="Connection" CanInherit="True">
+                    <StackPanel>
+                        <CheckBox x:Name="ConnWol" Content="Wake-on-LAN before connecting" />
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="MAC address" Width="110" Classes="label" />
+                            <StackPanel Orientation="Horizontal"><TextBox x:Name="ConnMac" Width="150" FontFamily="{StaticResource MonoFont}" ToolTip.Tip="For example 3C:52:82:1A:4F:09" /><TextBlock Text="Send to" Classes="label" Margin="12,0,6,0" /><TextBox x:Name="ConnBroadcast" Width="130" FontFamily="{StaticResource MonoFont}" ToolTip.Tip="Broadcast address of the machine&apos;s network, e.g. 10.0.10.255. Empty = 255.255.255.255" /></StackPanel>
+                        </DockPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                            <CheckBox x:Name="ConnWait" Content="Wait until it answers, up to" VerticalAlignment="Center" />
+                            <TextBox x:Name="ConnWaitSecs" Width="50" Margin="6,0" />
+                            <TextBlock Text="seconds" Classes="label" />
+                        </StackPanel>
+                        <TextBlock Classes="hint" Margin="22,0,0,4" Text="Keeps trying instead of failing at once. Handy after a reboot, a snapshot revert or Wake-on-LAN." />
+                        <CheckBox x:Name="ConnReconnect" Content="Reconnect when the connection drops" />
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Run before" Width="110" Classes="label" />
+                            <TextBox x:Name="ConnBefore" FontFamily="{StaticResource MonoFont}" ToolTip.Tip="A command on this computer (/bin/sh), e.g. to start a VPN. {field:Name} puts in a custom field." />
+                        </DockPanel>
+                        <CheckBox x:Name="ConnBeforeWait" Content="Wait for it to finish (up to two minutes)" Margin="110,0,0,4" />
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Run after" Width="110" Classes="label" />
+                            <TextBox x:Name="ConnAfter" FontFamily="{StaticResource MonoFont}" ToolTip.Tip="A command on this computer after the session closes" />
+                        </DockPanel>
+                        <DockPanel Margin="0,8,0,2">
+                            <TextBlock Text="Gateway" Width="110" Classes="label" />
+                            <StackPanel Orientation="Horizontal">
+                                <ComboBox x:Name="ConnGateway" Width="200" IsEditable="True" ToolTip.Tip="A site on your RemoteMan gateway relay (More > Gateway settings). Type a name or pick one." />
+                                <CheckBox x:Name="ConnGatewayAlways" Content="Always (skip the direct try)" Margin="10,0,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </DockPanel>
+                        <TextBlock Classes="hint" Margin="110,0,0,4" Text="When no host answers directly, RemoteMan goes through that site's connector. Set it on a folder to cover everything in it." />
+                    </StackPanel>
+                </v:SettingsSection>
+
+                <!-- RDP -->
+                <v:SettingsSection x:Name="SecDisplay" Title="Display" CanInherit="True">
+                    <StackPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Monitors" Width="110" Classes="label" />
+                            <StackPanel Orientation="Horizontal"><ComboBox x:Name="RdpMonitorsBox" Width="200" SelectionChanged="OnAnySelection" /><TextBox x:Name="RdpMonitorList" Width="90" Margin="6,0,0,0" ToolTip.Tip="Monitor numbers, e.g. 0,1 (mstsc /l lists them)" /></StackPanel>
+                        </DockPanel>
+                        <TextBlock x:Name="RdpMonitorsHint" Classes="hint" Margin="110,0,0,4" Text="More than one monitor opens FreeRDP in its own window, spanning them." />
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Scaling" Width="110" Classes="label" />
+                            <ComboBox x:Name="RdpScale" Width="200" HorizontalAlignment="Left" />
+                        </DockPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Colours" Width="110" Classes="label" />
+                            <ComboBox x:Name="RdpColors" Width="200" HorizontalAlignment="Left" />
+                        </DockPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Speed" Width="110" Classes="label" />
+                            <ComboBox x:Name="RdpSpeedBox" Width="200" HorizontalAlignment="Left" ToolTip.Tip="Slow turns off wallpaper, themes and animations for VPN and mobile links" />
+                        </DockPanel>
+                        <CheckBox x:Name="RdpSmart" Content="Fit desktop to tab (smart sizing)" />
+                    </StackPanel>
+                </v:SettingsSection>
+                <v:SettingsSection x:Name="SecResources" Title="Local resources" CanInherit="True">
+                    <StackPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Sound" Width="110" Classes="label" />
+                            <StackPanel Orientation="Horizontal"><ComboBox x:Name="RdpAudioBox" Width="200" /><CheckBox x:Name="RdpMic" Content="Microphone" Margin="12,0,0,0" VerticalAlignment="Center" /></StackPanel>
+                        </DockPanel>
+                        <CheckBox x:Name="RdpClipboard" Content="Redirect clipboard (text and files, both ways)" />
+                        <CheckBox x:Name="RdpCopySelect" Content="Copy text as soon as it is selected" />
+                        <CheckBox x:Name="RdpPrinters" Content="Printers" />
+                        <StackPanel Orientation="Horizontal">
+                            <CheckBox x:Name="RdpDrives" Content="Drives:" VerticalAlignment="Center" />
+                            <TextBox x:Name="RdpDriveList" Width="120" Margin="8,0,0,0" ToolTip.Tip="Letters, e.g. C, E. Empty = all drives" />
+                            <TextBlock Text="empty = all" Classes="label" Margin="8,0,0,0" />
+                        </StackPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Windows keys" Width="110" Classes="label" />
+                            <ComboBox x:Name="RdpKeysBox" Width="230" HorizontalAlignment="Left" ToolTip.Tip="Where Alt+Tab, the Windows key and similar go" />
+                        </DockPanel>
+                    </StackPanel>
+                </v:SettingsSection>
+                <v:SettingsSection x:Name="SecGateway" Title="Gateway and tunnel" CanInherit="True">
+                    <StackPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="RD Gateway" Width="110" Classes="label" />
+                            <TextBox x:Name="RdpGateway" ToolTip.Tip="Leave empty for a direct connection" />
+                        </DockPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Gateway login" Width="110" Classes="label" />
+                            <ComboBox x:Name="RdpGatewayLogin" DisplayMemberBinding="{Binding Name}" />
+                        </DockPanel>
+                        <CheckBox x:Name="RdpGatewayBypass" Content="Skip the gateway for local addresses" Margin="110,0,0,4" />
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="SSH tunnel" Width="110" Classes="label" />
+                            <ComboBox x:Name="RdpTunnel" DisplayMemberBinding="{Binding Name}" ToolTip.Tip="Connect through an SSH entry: a hidden port forward on that server carries the RDP connection" />
+                        </DockPanel>
+                        <TextBlock Classes="hint" Margin="110,0,0,0" Text="Reach a Windows machine behind a server where only SSH is open. The host above is as the SSH server sees it." />
+                    </StackPanel>
+                </v:SettingsSection>
+                <v:SettingsSection x:Name="SecRdpSecurity" Title="Security">
+                    <StackPanel>
+                        <CheckBox x:Name="RdpIgnoreCert" Content="Skip certificate warnings" />
+                        <CheckBox x:Name="RdpAdmin" Content="Admin (console) session" />
+                    </StackPanel>
+                </v:SettingsSection>
+
+                <!-- SSH, Telnet, serial -->
+                <v:SettingsSection x:Name="SecTerminal" Title="Terminal" CanInherit="True">
+                    <StackPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Theme" Width="110" Classes="label" />
+                            <ComboBox x:Name="TermTheme" Width="200" HorizontalAlignment="Left" />
+                        </DockPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Font size" Width="110" Classes="label" />
+                            <StackPanel Orientation="Horizontal"><ComboBox x:Name="TermFont" Width="90" /><TextBlock Text="Scrollback" Classes="label" Margin="16,0,8,0" /><ComboBox x:Name="TermScroll" Width="120" /></StackPanel>
+                        </DockPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Encoding" Width="110" Classes="label" />
+                            <ComboBox x:Name="TermEncoding" Width="260" HorizontalAlignment="Left" DisplayMemberBinding="{Binding Label}" />
+                        </DockPanel>
+                        <CheckBox x:Name="TermBackspace" Content="Backspace sends Ctrl+H (^H) instead of DEL" />
+                        <CheckBox x:Name="SshCopySelect" Content="Copy text as soon as it is selected" />
+                        <DockPanel x:Name="SshStartupRow" Margin="0,2">
+                            <TextBlock Text="Run on login" Width="110" Classes="label" />
+                            <TextBox x:Name="SshStartup" FontFamily="{StaticResource MonoFont}" />
+                        </DockPanel>
+                        <DockPanel x:Name="SshDownloadsRow" Margin="0,2">
+                            <TextBlock Text="Downloads to" Width="110" Classes="label" />
+                            <TextBox x:Name="SshDownloads" ToolTip.Tip="Leave empty for your Downloads folder" />
+                        </DockPanel>
+                        <CheckBox x:Name="TermLog" Content="Save the session to a log file (with timestamps)" Margin="0,6,0,0" />
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Log folder" Width="110" Classes="label" />
+                            <TextBox x:Name="TermLogFolder" ToolTip.Tip="Empty = Documents\RemoteMan logs. One file per session." />
+                        </DockPanel>
+                    </StackPanel>
+                </v:SettingsSection>
+                <v:SettingsSection x:Name="SecForwards" Title="Port forwards">
+                    <StackPanel>
+                        <TextBlock Classes="hint" Text="Start with the session and stop when it closes. Local: a port on this computer reaches a host as the server sees it. Remote: a port on the server reaches this computer. SOCKS: a proxy on this computer for a browser." />
+                        <ItemsControl x:Name="ForwardsList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,2">
+                                        <Button DockPanel.Dock="Right" Content="×" Width="24" Padding="0" HorizontalContentAlignment="Center" Margin="4,0,0,0" ToolTip.Tip="Remove" Click="OnRemoveForward" />
+                                        <CheckBox DockPanel.Dock="Right" IsChecked="{Binding Enabled}" VerticalAlignment="Center" Margin="6,0,0,0" ToolTip.Tip="On" />
+                                        <ComboBox DockPanel.Dock="Left" Width="76" ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" />
+                                        <TextBox DockPanel.Dock="Left" Width="90" Margin="4,0,0,0" Text="{Binding ListenHost}" FontFamily="{StaticResource MonoFont}" ToolTip.Tip="Listen on" />
+                                        <TextBox DockPanel.Dock="Left" Width="52" Margin="2,0,0,0" Text="{Binding ListenPort}" FontFamily="{StaticResource MonoFont}" ToolTip.Tip="Port" />
+                                        <TextBlock DockPanel.Dock="Left" Text="→" Margin="6,0" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" />
+                                        <TextBox DockPanel.Dock="Right" Width="52" Margin="2,0,0,0" Text="{Binding DestPort}" FontFamily="{StaticResource MonoFont}" ToolTip.Tip="Port" IsEnabled="{Binding HasDestination}" />
+                                        <TextBox Text="{Binding DestHost}" FontFamily="{StaticResource MonoFont}" ToolTip.Tip="Goes to (host)" IsEnabled="{Binding HasDestination}" />
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Content="Add forward" HorizontalAlignment="Left" Margin="0,6,0,0" Click="OnAddForward" />
+                    </StackPanel>
+                </v:SettingsSection>
+                <v:SettingsSection x:Name="SecScript" Title="Login script">
+                    <StackPanel>
+                        <TextBlock Classes="hint" Text="After login, wait for text and type a reply (and Enter). {secret:Name} or {field:Name} puts in a custom field, {totp} the 2FA code. Leave Wait for empty to type at once." />
+                        <ItemsControl x:Name="ScriptList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,2">
+                                        <Button DockPanel.Dock="Right" Content="×" Width="24" Padding="0" HorizontalContentAlignment="Center" Margin="4,0,0,0" ToolTip.Tip="Remove" Click="OnRemoveStep" />
+                                        <TextBox DockPanel.Dock="Left" Width="150" Text="{Binding WaitFor}" FontFamily="{StaticResource MonoFont}" ToolTip.Tip="Wait for (e.g. Password: or #)" />
+                                        <TextBlock DockPanel.Dock="Left" Text="then type" Margin="8,0" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" />
+                                        <TextBox Text="{Binding Send}" FontFamily="{StaticResource MonoFont}" />
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <WrapPanel Margin="0,6,0,0">
+                            <Button Content="Add step" Click="OnAddStep" Margin="0,0,6,0" />
+                            <Button Content="Cisco enable example" Click="OnCiscoExample" ToolTip.Tip="Adds: wait for &gt; type enable, wait for Password: type {secret:enable}, wait for # type terminal length 0" />
+                        </WrapPanel>
+                    </StackPanel>
+                </v:SettingsSection>
+                <v:SettingsSection x:Name="SecAuth" Title="Authentication" CanInherit="True">
+                    <StackPanel>
+                        <CheckBox x:Name="SshAutoAccept" Content="Accept host keys automatically (logged)" />
+                        <CheckBox x:Name="SshLegacy" Content="Allow legacy algorithms (ssh-rsa, DH group1/14-sha1, CBC, 3DES)" />
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Try in order" Width="110" Classes="label" />
+                            <ComboBox x:Name="SshAuthOrder" Width="300" HorizontalAlignment="Left" />
+                        </DockPanel>
+                        <TextBlock Classes="hint" Margin="0,8,0,2" Text="Only if a device still won't connect: offer only these algorithms, in this order (comma separated). Empty = automatic." />
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Key exchange" Width="110" Classes="label" />
+                            <TextBox x:Name="SshKex" FontFamily="{StaticResource MonoFont}" FontSize="11" ToolTip.Tip="e.g. diffie-hellman-group1-sha1" />
+                        </DockPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Cipher" Width="110" Classes="label" />
+                            <TextBox x:Name="SshCiphers" FontFamily="{StaticResource MonoFont}" FontSize="11" ToolTip.Tip="e.g. aes128-cbc,3des-cbc" />
+                        </DockPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Host key type" Width="110" Classes="label" />
+                            <TextBox x:Name="SshHostKeys" FontFamily="{StaticResource MonoFont}" FontSize="11" ToolTip.Tip="e.g. ssh-rsa" />
+                        </DockPanel>
+                    </StackPanel>
+                </v:SettingsSection>
+                <v:SettingsSection x:Name="SecJump" Title="Jump host">
+                    <StackPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Jump host" Width="110" Classes="label" />
+                            <ComboBox x:Name="JumpBox" DisplayMemberBinding="{Binding Name}" SelectionChanged="OnJumpChanged" ToolTip.Tip="Connect through another SSH entry (ProxyJump). It logs in with its own credential and fallback hosts." />
+                        </DockPanel>
+                        <TextBlock x:Name="JumpPath" Classes="muted" FontFamily="{StaticResource MonoFont}" FontSize="11" Margin="110,0,0,4" TextWrapping="Wrap" />
+                    </StackPanel>
+                </v:SettingsSection>
+
+                <!-- Web -->
+                <v:SettingsSection x:Name="SecBrowser" Title="Browser" CanInherit="True">
+                    <StackPanel>
+                        <CheckBox x:Name="WebIgnoreCert" Content="Ignore certificate errors" />
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Zoom" Width="110" Classes="label" />
+                            <ComboBox x:Name="WebZoom" Width="120" HorizontalAlignment="Left" />
+                        </DockPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Cookies" Width="110" Classes="label" />
+                            <ComboBox x:Name="WebProfileBox" Width="300" HorizontalAlignment="Left" />
+                        </DockPanel>
+                        <TextBlock Classes="hint" Margin="110,0,0,4" Text="An own profile lets you be signed in to two FortiGates or portals as different users at the same time." />
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Websites" Width="110" Classes="label" />
+                            <ComboBox x:Name="WebSchemeBox" Width="300" HorizontalAlignment="Left"
+                                      ToolTip.Tip="What the tab asks sites for. Sites with a dark theme of their own (Proxmox, FortiGate, Grafana…) follow it. With shared cookies the choice applies to all shared web tabs; pick &quot;Own for this entry&quot; to give one site its own." />
+                        </DockPanel>
+                        <CheckBox x:Name="WebDarken" Content="Darken pages that have no dark theme (inverts colours, keeps pictures)" Margin="110,2,0,4" />
+                        <CheckBox x:Name="WebBasicAuth" Content="Answer the browser's login pop-up (basic auth) with the entry's login" />
+                        <StackPanel Orientation="Horizontal" Margin="0,2">
+                            <CheckBox x:Name="WebKeepAlive" Content="Stay signed in: reload the page every" VerticalAlignment="Center" />
+                            <TextBox x:Name="WebKeepMinutes" Width="40" Margin="6,0" />
+                            <TextBlock Text="minutes" Classes="label" />
+                        </StackPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="After login go to" Width="110" Classes="label" />
+                            <TextBox x:Name="WebAfterLogin" FontFamily="{StaticResource MonoFont}" ToolTip.Tip="A path such as /ng/system/dashboard, or a full URL" />
+                        </DockPanel>
+                        <CheckBox x:Name="WebCopySelect" Content="Copy text as soon as it is selected" />
+                    </StackPanel>
+                </v:SettingsSection>
+                <v:SettingsSection x:Name="SecLoginForm" Title="Login form">
+                    <StackPanel>
+                        <CheckBox x:Name="WebAutoFill" Content="Fill in the login form automatically" />
+                        <CheckBox x:Name="WebAutoSubmit" Content="Then press the login button" Margin="18,3,0,3" />
+                        <CheckBox x:Name="WebFillTotp" Content="Fill in the two-factor code when the page asks for it (the credential needs a 2FA secret)" Margin="18,0,0,3" />
+                        <DockPanel Margin="0,8,0,2">
+                            <TextBlock Text="Login form" Width="110" Classes="label" />
+                            <Button DockPanel.Dock="Right" Content="Pick on page…" Margin="6,0,0,0" Click="OnPickFields"
+                                    ToolTip.Tip="Open the page and click the user name box, the password box and the login button" />
+                            <ComboBox x:Name="WebPreset" Width="230" HorizontalAlignment="Left" SelectionChanged="OnWebPreset"
+                                      ToolTip.Tip="Known login pages, or Automatic to let RemoteMan find the fields" />
+                        </DockPanel>
+                        <TextBlock Text="Which boxes on the page get the user name and password. Leave empty to detect them automatically." Classes="hint" Margin="110,0,0,4" />
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="User field" Width="110" Classes="label" />
+                            <TextBox x:Name="WebUserSel" TextChanged="OnWebSelectorChanged" FontFamily="{StaticResource MonoFont}" FontSize="11" ToolTip.Tip="e.g. #username or input[name=login]" />
+                        </DockPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Password field" Width="110" Classes="label" />
+                            <TextBox x:Name="WebPassSel" TextChanged="OnWebSelectorChanged" FontFamily="{StaticResource MonoFont}" FontSize="11" ToolTip.Tip="e.g. #password" />
+                        </DockPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Login button" Width="110" Classes="label" />
+                            <TextBox x:Name="WebSubmitSel" TextChanged="OnWebSelectorChanged" FontFamily="{StaticResource MonoFont}" FontSize="11" ToolTip.Tip="e.g. button#login" />
+                        </DockPanel>
+                    </StackPanel>
+                </v:SettingsSection>
+
+                <!-- Other protocols -->
+                <v:SettingsSection x:Name="SecFtp" Title="FTP">
+                    <StackPanel>
+                        <CheckBox x:Name="FtpTls" Content="Use TLS (FTPS, explicit)" />
+                        <CheckBox x:Name="FtpIgnoreCert" Content="Ignore certificate errors" />
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Start folder" Width="110" Classes="label" />
+                            <TextBox x:Name="FtpStart" ToolTip.Tip="Empty = the server&apos;s default folder" />
+                        </DockPanel>
+                    </StackPanel>
+                </v:SettingsSection>
+                <v:SettingsSection x:Name="SecPowerShell" Title="PowerShell remoting">
+                    <StackPanel>
+                        <CheckBox x:Name="PsSsl" Content="Use HTTPS (port 5986)" />
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Configuration" Width="110" Classes="label" />
+                            <TextBox x:Name="PsConfig" ToolTip.Tip="Optional session configuration (JEA endpoint), for example Microsoft.PowerShell" />
+                        </DockPanel>
+                        <TextBlock Text="Opens a PowerShell window with Enter-PSSession. WinRM must be enabled on the server (Enable-PSRemoting)." Classes="hint" />
+                    </StackPanel>
+                </v:SettingsSection>
+                <v:SettingsSection x:Name="SecVnc" Title="VNC">
+                    <StackPanel>
+                        <DockPanel Margin="0,2">
+                            <TextBlock Text="Viewer" Width="110" Classes="label" />
+                            <ComboBox x:Name="VncViewerBox" Width="160" HorizontalAlignment="Left" />
+                        </DockPanel>
+                        <CheckBox x:Name="VncViewOnly" Content="View only" />
+                    </StackPanel>
+                </v:SettingsSection>
+
+                <v:SettingsSection x:Name="SecFields" Title="Custom fields">
+                    <StackPanel>
+                        <TextBlock Classes="hint" Text="Your own name and value pairs (iDRAC address, VLAN, licence key). They show in the info panel with a copy button. Secret ones are stored encrypted." />
+                        <ItemsControl x:Name="FieldsList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,2">
+                                        <Button DockPanel.Dock="Right" Content="×" Width="24" Padding="0" HorizontalContentAlignment="Center" Margin="4,0,0,0" ToolTip.Tip="Remove" Click="OnRemoveField" />
+                                        <CheckBox DockPanel.Dock="Right" Content="Secret" IsChecked="{Binding Secret}" VerticalAlignment="Center" Margin="6,0,0,0" />
+                                        <TextBox DockPanel.Dock="Left" Width="140" Text="{Binding Name}" ToolTip.Tip="Name" />
+                                        <Grid Margin="4,0,0,0">
+                                            <TextBox Text="{Binding Value}" FontFamily="{StaticResource MonoFont}" ToolTip.Tip="Value"
+                                                     IsVisible="{Binding ShowValue}" />
+                                            <Button Content="•••••••• (show)" HorizontalContentAlignment="Left" Click="OnRevealField"
+                                                    IsVisible="{Binding HideValue}" ToolTip.Tip="Show and edit the secret" />
+                                        </Grid>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Content="Add field" HorizontalAlignment="Left" Margin="0,6,0,0" Click="OnAddField" />
+                    </StackPanel>
+                </v:SettingsSection>
+
+                <!-- Zabbix: which host's health shows on this entry -->
+                <v:SettingsSection x:Name="SecZabbix" Title="Zabbix" IsVisible="False">
+                    <DockPanel>
+                        <Button x:Name="ZabbixUnlink" DockPanel.Dock="Right" Content="Unlink" MinWidth="70" Margin="6,0,0,0" Click="OnZabbixUnlink" />
+                        <Button DockPanel.Dock="Right" Content="Link to Zabbix host…" Margin="6,0,0,0" Click="OnZabbixLink" />
+                        <TextBlock x:Name="ZabbixCurrent" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text}" />
+                    </DockPanel>
+                </v:SettingsSection>
+            </StackPanel>
+        </ScrollViewer>
+        </Grid>
+    </DockPanel>
+
+</Window>

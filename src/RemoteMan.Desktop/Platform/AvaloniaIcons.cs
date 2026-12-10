@@ -50,7 +50,7 @@ public static class AvaloniaIcons
     public static IBrush FolderBrush(string? hex) =>
         !string.IsNullOrWhiteSpace(hex) && Color.TryParse(hex, out var c) ? new ImmutableSolidColorBrush(c) : new ImmutableSolidColorBrush(Color.Parse(IconCatalog.DefaultColor));
 
-    private static IBrush DefaultBrush(string kindTag) => kindTag switch
+    public static IBrush DefaultBrush(string kindTag) => kindTag switch
     {
         "DIR" => FolderBrush(IconCatalog.DefaultColor),
         "KEY" => AvaloniaThemes.GetBrush("KeyIcon"),
@@ -80,7 +80,7 @@ public static class AvaloniaIcons
         }
     }
 
-    private static IImage RenderWith(string? icon, IBrush stroke, string kindTag, Rgb? tint)
+    public static IImage RenderWith(string? icon, IBrush stroke, string kindTag, Rgb? tint = null)
     {
         var group = new DrawingGroup { ClipGeometry = new RectangleGeometry(new Rect(0, 0, 16, 16)) };
         if (IconCatalog.FindMark(icon) is { } mark)

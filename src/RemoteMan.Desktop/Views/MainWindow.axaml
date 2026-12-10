@@ -92,15 +92,8 @@
           <Button Classes="bar" ToolTip.Tip="New entry">
             <TextBlock Text="+" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
             <Button.Flyout>
-              <MenuFlyout>
-                <MenuItem Header="SSH" Command="{Binding NewEntryCommand}" CommandParameter="Ssh" />
-                <MenuItem Header="RDP" Command="{Binding NewEntryCommand}" CommandParameter="Rdp" />
-                <MenuItem Header="Web" Command="{Binding NewEntryCommand}" CommandParameter="Web" />
-                <MenuItem Header="VNC" Command="{Binding NewEntryCommand}" CommandParameter="Vnc" />
-                <MenuItem Header="Telnet" Command="{Binding NewEntryCommand}" CommandParameter="Telnet" />
-                <Separator />
-                <MenuItem Header="Credential" Command="{Binding NewEntryCommand}" CommandParameter="Credential" />
-                <MenuItem Header="Folder" Command="{Binding NewEntryCommand}" CommandParameter="Folder" />
+              <MenuFlyout Placement="BottomEdgeAlignedLeft" Opening="OnNewMenuOpening">
+                <MenuItem Header="…" />
               </MenuFlyout>
             </Button.Flyout>
           </Button>
@@ -186,6 +179,7 @@
                     <MenuItem Header="Connect" Click="OnMenuConnect" />
                     <MenuItem Header="Edit…" InputGesture="F2" Click="OnMenuEdit" />
                     <MenuItem Header="Duplicate" InputGesture="Ctrl+D" Click="OnMenuDuplicate" />
+                    <MenuItem Header="Save as template…" Click="OnMenuSaveTemplate" />
                     <MenuItem Header="Add to or remove from Favorites" Click="OnMenuFavorite" />
                     <Separator />
                     <MenuItem Header="Copy user name" InputGesture="Ctrl+Shift+U" Click="OnMenuCopyUser" />
