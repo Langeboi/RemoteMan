@@ -15,7 +15,7 @@ public class TerminalHighlightTests
     public void Patterns_compile_without_capturing_groups()
     {
         // The terminal page joins the rules into one expression and tells them apart by group number.
-        foreach (var r in TerminalHighlight.Rules)
+        foreach (var r in TerminalHighlight.Presets.SelectMany(p => p.Available).Distinct())
         {
             var re = new Regex(r.Pattern);
             Assert.True(re.GetGroupNumbers().Length == 1, $"{r.Id} has a capturing group");
@@ -31,6 +31,48 @@ public class TerminalHighlightTests
         foreach (var p in TerminalHighlight.Presets) Assert.All(p.Rules, id => Assert.Contains(id, ids));
         Assert.Empty(TerminalHighlight.Enabled("Off"));
         Assert.Equal(TerminalHighlight.DefaultPreset, TerminalHighlight.FindPreset("no such preset").Name);
+        foreach (var p in TerminalHighlight.Presets)
+            Assert.Equal(p.Available.Count, p.Available.Select(r => r.Id).Distinct().Count());
+    }
+
+    [Fact]
+    public void New_installs_start_with_highlighting_off()
+    {
+        Assert.Equal("Off", TerminalHighlight.DefaultPreset);
+        Assert.Empty(TerminalHighlight.Enabled(null));
+    }
+
+    [Fact]
+    public void MobaXterm_standard_keywords()
+    {
+        var moba = TerminalHighlight.Enabled("MobaXterm");
+        var f = Found("error: localhost 192.168.1.10 failed, warning: not found; ok, enabled. loading https://x.y/z null", moba);
+        Assert.Contains(("error", "moba-error"), f);
+        Assert.Contains(("failed", "moba-error"), f);
+        Assert.Contains(("localhost", "moba-address"), f);
+        Assert.Contains(("192.168.1.10", "moba-address"), f);
+        Assert.Contains(("not found", "moba-warning"), f);
+        Assert.Contains(("ok", "moba-ok"), f);
+        Assert.Contains(("loading", "moba-info"), f);
+        Assert.Contains(("https://x.y/z", "moba-url"), f);
+        Assert.Contains(("null", "moba-address"), f);
+    }
+
+    [Fact]
+    public void MobaXterm_cisco()
+    {
+        var cisco = TerminalHighlight.Enabled("MobaXterm Cisco");
+        Assert.Contains(("! uplink to core", "moba-comment"), Found("! uplink to core", cisco));
+        var f = Found("interface Gi1/0/24 no shutdown Vlan10 is up, line protocol is down 001a.2b3c.4d5e show ip address", cisco);
+        Assert.Contains(("interface", "moba-config"), f);
+        Assert.Contains(("Gi1/0/24", "moba-names"), f);
+        Assert.Contains(("no", "moba-command"), f);
+        Assert.Contains(("shutdown", "moba-down"), f);
+        Assert.Contains(("Vlan10", "moba-names"), f);
+        Assert.Contains(("up", "moba-up"), f);
+        Assert.Contains(("down", "moba-down"), f);
+        Assert.Contains(("001a.2b3c.4d5e", "moba-names"), f);
+        Assert.Contains(("ip address", "moba-command"), f);
     }
 
     [Fact]
