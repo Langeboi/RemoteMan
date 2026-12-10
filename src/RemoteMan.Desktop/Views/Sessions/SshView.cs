@@ -204,6 +204,7 @@ public sealed class SshView : Grid
         {
             case "E" when _filesToggle.IsVisible: _filesToggle.IsChecked = _filesToggle.IsChecked != true; return true;
             case "M" when _broadcastToggle.IsVisible: ToggleBroadcast(); return true;
+            case "M" when _main.Chat.IsAvailable: _main.Chat.IsOpen = !_main.Chat.IsOpen; return true;
             case "S":
                 _snippetsToggle.IsChecked = _snippetsToggle.IsChecked != true;
                 if (_snippetsToggle.IsChecked == true) _snippetFilter.Focus();

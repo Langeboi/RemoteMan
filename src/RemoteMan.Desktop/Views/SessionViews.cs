@@ -12,8 +12,10 @@ public static class SessionViews
 {
     public static void Register(DataTemplates templates, MainViewModel main)
     {
-        templates.Add(new FuncDataTemplate<SshSessionViewModel>((s, _) => new Sessions.SshView(s, main), supportsRecycling: false));
-        templates.Add(new FuncDataTemplate<RdpSessionViewModel>((s, _) => new Sessions.RdpView(s), supportsRecycling: false));
+        // SSH, RDP and shared tabs get the amber share bar above them while they're shared.
+        templates.Add(new FuncDataTemplate<SshSessionViewModel>((s, _) => new Sharing.SharedFrame(s, new Sessions.SshView(s, main)), supportsRecycling: false));
+        templates.Add(new FuncDataTemplate<RdpSessionViewModel>((s, _) => new Sharing.SharedFrame(s, new Sessions.RdpView(s)), supportsRecycling: false));
+        templates.Add(new FuncDataTemplate<SharedSessionViewModel>((s, _) => new Sharing.SharedFrame(s, new Sharing.SharedSessionView(s)), supportsRecycling: false));
         templates.Add(new FuncDataTemplate<WebSessionViewModel>((s, _) => new Sessions.WebView(s), supportsRecycling: false));
         templates.Add(new FuncDataTemplate<DashboardViewModel>((s, _) => new Sessions.DashboardView { DataContext = s }, supportsRecycling: false));
         templates.Add(new FuncDataTemplate<OverviewViewModel>((s, _) => new Sessions.OverviewView { DataContext = s }, supportsRecycling: false));

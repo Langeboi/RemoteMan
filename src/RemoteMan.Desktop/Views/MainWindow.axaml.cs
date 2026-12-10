@@ -69,6 +69,7 @@ public partial class MainWindow : Window
         _vm.PropertyChanged += OnVmChanged;
 
         SessionViews.Register(SessionHost.DataTemplates, _vm);
+        SetUpChatAndSharing();
         TitleBar.PointerPressed += OnTitleBarPressed;
         TitleBar.DoubleTapped += (_, _) => ToggleMaximize();
         Search.KeyDown += (_, e) => { if (e.Key == Key.Enter) { _vm.QuickConnectCommand.Execute(null); e.Handled = true; } };
@@ -137,6 +138,7 @@ public partial class MainWindow : Window
     {
         if (e.Key == Key.K && e.KeyModifiers == KeyModifiers.Control) { Search.Focus(); Search.SelectAll(); e.Handled = true; }
         else if (e.Key == Key.G && e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift)) { e.Handled = true; Dispatcher.UIThread.Post(OpenPasswordGenerator); }
+        else if (!e.Handled && OnChatShortcut(e)) e.Handled = true;
     }
 
     // ---------------- tree ----------------
