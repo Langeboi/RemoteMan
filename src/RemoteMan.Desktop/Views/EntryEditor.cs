@@ -90,7 +90,7 @@ public sealed class EntryEditor : Window
             _domain.Text = c?.Domain;
             _ask.IsChecked = c?.AskPassword == true;
             _passwordWasSet = !string.IsNullOrEmpty(c?.ProtectedPassword);
-            _password.Watermark = _passwordWasSet ? "Saved (type to change)" : "";
+            _password.PlaceholderText = _passwordWasSet ? "Saved (type to change)" : "";
             _login.SelectionChanged += (_, _) => ShowLogin();
             ShowLogin();
         }

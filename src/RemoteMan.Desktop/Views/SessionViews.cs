@@ -14,6 +14,9 @@ public static class SessionViews
     {
         templates.Add(new FuncDataTemplate<SshSessionViewModel>((s, _) => new Sessions.TerminalView(s), supportsRecycling: false));
         templates.Add(new FuncDataTemplate<RdpSessionViewModel>((s, _) => new Sessions.RdpView(s), supportsRecycling: false));
+        templates.Add(new FuncDataTemplate<WebSessionViewModel>((s, _) => new Sessions.WebView(s), supportsRecycling: false));
+        templates.Add(new FuncDataTemplate<DashboardViewModel>((s, _) => new Sessions.DashboardView { DataContext = s }, supportsRecycling: false));
+        templates.Add(new FuncDataTemplate<OverviewViewModel>((s, _) => new Sessions.OverviewView { DataContext = s }, supportsRecycling: false));
         templates.Add(new FuncDataTemplate<SessionViewModel>((s, _) => new ComingSoonView(s), supportsRecycling: false));
     }
 }

@@ -119,7 +119,7 @@
         </StackPanel>
 
         <TextBox x:Name="Search" Grid.Column="1" MaxWidth="440" Height="26" MinHeight="26" Margin="16,0" Padding="8,3"
-                 VerticalAlignment="Center" Watermark="Search or quick connect (ssh host, rdp://host)  Ctrl K"
+                 VerticalAlignment="Center" PlaceholderText="Search or quick connect (ssh host, rdp://host)  Ctrl K"
                  Text="{Binding SearchText}" />
 
         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
@@ -155,7 +155,7 @@
       <DockPanel>
         <Border DockPanel.Dock="Left" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,1,0" Padding="8,0">
           <TextBox x:Name="QuickHost" Width="170" Height="20" MinHeight="20" Padding="5,1" FontSize="11" VerticalAlignment="Center"
-                   Watermark="Quick connect host…" Text="{Binding QuickHost}" />
+                   PlaceholderText="Quick connect host…" Text="{Binding QuickHost}" />
         </Border>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="12" Margin="0,0,10,0" VerticalAlignment="Center">
           <TextBlock Text="{Binding SessionStatus}" FontSize="11" Classes="muted" VerticalAlignment="Center" />
@@ -177,7 +177,7 @@
           <TextBlock Text="{Binding DataSourceName}" Classes="cap" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
         </Border>
         <TreeView x:Name="Tree" ItemsSource="{Binding Roots}" SelectionChanged="OnTreeSelectionChanged"
-                  DoubleTapped="OnTreeDoubleTapped" KeyDown="OnTreeKeyDown">
+                  Tapped="OnTreeTapped" DoubleTapped="OnTreeDoubleTapped" KeyDown="OnTreeKeyDown">
           <TreeView.ItemTemplate>
             <TreeDataTemplate x:DataType="vm:EntryNode" ItemsSource="{Binding Children}">
               <DockPanel Height="26" Background="Transparent" ToolTip.Tip="{Binding Entry.Description}">

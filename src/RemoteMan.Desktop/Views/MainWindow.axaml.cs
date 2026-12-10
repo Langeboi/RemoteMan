@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -119,6 +120,14 @@ public partial class MainWindow : Window
 
     private void OnTreeSelectionChanged(object? sender, SelectionChangedEventArgs e) =>
         _vm.Selected = Tree.SelectedItem is EntryNode { IsRoot: false } n ? n : null;
+
+    /// <summary>A click on the selected entry opens its preview tab (the arrow that folds a folder doesn't).</summary>
+    private void OnTreeTapped(object? sender, TappedEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None || e.Source is not Visual v) return;
+        if (v.FindAncestorOfType<ToggleButton>(includeSelf: true) is not null) return;
+        if (v.FindAncestorOfType<TreeViewItem>(includeSelf: true)?.DataContext is EntryNode n && n == _vm.Selected) _vm.ShowOverview();
+    }
 
     private void OnTreeDoubleTapped(object? sender, TappedEventArgs e)
     {

@@ -49,7 +49,7 @@ public class LinuxPlatformTests
         Assert.DoesNotContain("/gfx", args);
         Assert.Contains("+multimon", args);
         Assert.Contains("-grab-keyboard", args);
-        Assert.Contains("/gateway:g:gw.lab.local,u:gwuser,usage-method:direct", args);
+        Assert.Contains("/gateway:g:gw.lab.local,u:gwuser,d:,usage-method:direct", args);
         Assert.DoesNotContain(args, a => a.Contains("gwpass"));
     }
 
