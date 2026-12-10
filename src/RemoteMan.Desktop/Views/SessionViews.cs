@@ -12,6 +12,8 @@ public static class SessionViews
 {
     public static void Register(DataTemplates templates, MainViewModel main)
     {
+        templates.Add(new FuncDataTemplate<SshSessionViewModel>((s, _) => new Sessions.TerminalView(s), supportsRecycling: false));
+        templates.Add(new FuncDataTemplate<RdpSessionViewModel>((s, _) => new Sessions.RdpView(s), supportsRecycling: false));
         templates.Add(new FuncDataTemplate<SessionViewModel>((s, _) => new ComingSoonView(s), supportsRecycling: false));
     }
 }

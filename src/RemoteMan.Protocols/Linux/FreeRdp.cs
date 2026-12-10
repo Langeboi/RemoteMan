@@ -26,9 +26,13 @@ public static class FreeRdp
         {
             "/v:" + (endpoint.Port > 0 && endpoint.Port != 3389 ? $"{endpoint.Host}:{endpoint.Port}" : endpoint.Host),
         };
-        if (cred.UserName is { Length: > 0 } user) a.Add("/u:" + user);
-        if ((cred.Domain ?? s.Domain) is { Length: > 0 } domain) a.Add("/d:" + domain);
-        // Prompts for whatever is missing (password, gateway password) come on stdin and are answered by FreeRdpSession.
+        // The user name and domain go on the command line (an empty domain too, so FreeRDP doesn't ask for it);
+        // passwords never do: FreeRdpSession writes them to FreeRDP's stdin, in the order it reads them.
+        if (cred.UserName is { Length: > 0 } user)
+        {
+            a.Add("/u:" + user);
+            a.Add("/d:" + (cred.Domain ?? s.Domain ?? ""));
+        }
         a.Add("/from-stdin:force");
 
         // No certificate prompts, like the Windows client with AuthenticationLevel 0. Otherwise trust on first use.
@@ -92,8 +96,7 @@ public static class FreeRdp
             var g = new StringBuilder("/gateway:g:").Append(gw);
             if (o.GatewayCredential is { UserName: { Length: > 0 } gu } gc)
             {
-                g.Append(",u:").Append(gu);
-                if (gc.Domain is { Length: > 0 } gd) g.Append(",d:").Append(gd);
+                g.Append(",u:").Append(gu).Append(",d:").Append(gc.Domain ?? "");
             }
             g.Append(",usage-method:").Append(s.GatewayBypassLocal ? "detect" : "direct");
             a.Add(g.ToString());
@@ -194,19 +197,24 @@ public sealed class FreeRdpSession : IDisposable
     {
         var exe = FreeRdp.FindClient() ?? throw new FileNotFoundException(
             "FreeRDP isn't installed. Debian/Ubuntu: sudo apt install freerdp3-x11   Arch: sudo pacman -S freerdp");
-        var psi = new ProcessStartInfo(exe)
+        // FreeRDP prints its prompts ("Password: ") with stdio, which holds them back when stdout is a pipe: stdbuf
+        // (coreutils) turns that buffering off so each prompt arrives, and is answered, as it's asked.
+        var stdbuf = LinuxTools.Find("stdbuf");
+        var psi = new ProcessStartInfo(stdbuf ?? exe)
         {
             UseShellExecute = false,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
+        if (stdbuf is not null) { psi.ArgumentList.Add("-o0"); psi.ArgumentList.Add("-e0"); psi.ArgumentList.Add(exe); }
         foreach (var a in args) psi.ArgumentList.Add(a);
         // FreeRDP's X11 client needs X: on Wayland desktops it runs on XWayland like the Avalonia window it docks into.
         psi.Environment.Remove("WAYLAND_DISPLAY");
         _process = new Process { StartInfo = psi, EnableRaisingEvents = true };
         _process.Exited += (_, _) => { try { Exited?.Invoke(_process.ExitCode); } catch (InvalidOperationException) { } };
         _process.Start();
+        WriteAnswers();
         _ = Task.Run(() => PumpAsync(_process.StandardOutput));
         _ = Task.Run(() => PumpAsync(_process.StandardError));
         // No prompt within a few seconds and still running: logged in (or waiting for the server, which is the same to the tab).
@@ -235,24 +243,30 @@ public sealed class FreeRdpSession : IDisposable
                     continue;
                 }
                 line.Append(c);
-                if (c == ' ' && line.Length > 2 && line[^2] == ':') AnswerPrompt(line.ToString());
             }
         }
         catch (Exception) { /* process gone */ }
     }
 
-    private void AnswerPrompt(string prompt)
+    /// <summary>
+    /// FreeRDP (/from-stdin:force) reads what it lacks from stdin, one line each, in a fixed order: the RD Gateway's
+    /// password first (it connects to the gateway before the server), then the server's user name and domain when the
+    /// command line has none, then its password. They're written up front: FreeRDP's prompts are buffered when stdout
+    /// is a pipe, so waiting for them isn't reliable.
+    /// </summary>
+    private void WriteAnswers()
     {
-        var p = prompt.Trim();
-        string? answer = null;
-        var gateway = p.Contains("gateway", StringComparison.OrdinalIgnoreCase);
-        var who = gateway ? _gateway ?? _cred : _cred;
-        if (p.EndsWith("Password:", StringComparison.OrdinalIgnoreCase)) answer = who.Password ?? "";
-        else if (p.EndsWith("Domain:", StringComparison.OrdinalIgnoreCase)) answer = who.Domain ?? "";
-        else if (p.EndsWith("Username:", StringComparison.OrdinalIgnoreCase) || p.EndsWith("User:", StringComparison.OrdinalIgnoreCase)) answer = who.UserName ?? "";
-        else if (p.Contains("(Y/T/N)", StringComparison.OrdinalIgnoreCase) || p.Contains("[y/N]", StringComparison.OrdinalIgnoreCase)) answer = "Y";
-        if (answer is null || _process is null) return;
-        try { _process.StandardInput.WriteLine(answer); _process.StandardInput.Flush(); } catch (Exception) { }
+        if (_process is null) return;
+        var lines = new List<string>();
+        if (_gateway is { UserName.Length: > 0 } g) lines.Add(g.Password ?? "");
+        if (_cred.UserName is not { Length: > 0 }) { lines.Add(""); lines.Add(_cred.Domain ?? ""); }
+        lines.Add(_cred.Password ?? "");
+        try
+        {
+            foreach (var l in lines) _process.StandardInput.WriteLine(l);
+            _process.StandardInput.Flush();
+        }
+        catch (Exception) { }
     }
 
     public void Disconnect()

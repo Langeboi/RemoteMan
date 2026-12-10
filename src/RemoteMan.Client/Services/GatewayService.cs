@@ -364,7 +364,7 @@ public sealed class GatewayService
 internal static class GatewayLog
 {
     private static readonly object Gate = new();
-    public static string File => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RemoteMan", "gateway.log");
+    public static string File => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "RemoteMan", "gateway.log");
 
     public static void Write(string line)
     {

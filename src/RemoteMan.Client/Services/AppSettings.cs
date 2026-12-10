@@ -9,11 +9,11 @@ namespace RemoteMan.App.Services;
 
 public static class AppPaths
 {
-    public static string Root { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RemoteMan");
+    public static string Root { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create), "RemoteMan");
     public static string Settings => Path.Combine(Root, "settings.json");
     public static string LocalDb => Path.Combine(Root, "local.db");
     public static string KnownHosts => Path.Combine(Root, "known_hosts.json");
-    public static string WebViewData => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RemoteMan", "WebView2");
+    public static string WebViewData => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "RemoteMan", "WebView2");
 }
 
 /// <summary>Per-user settings. Data sources are listed here; the entries live in the sources.</summary>
