@@ -23,6 +23,7 @@
     <Using Remove="System.Drawing" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\RemoteMan.Client\RemoteMan.Client.csproj" />
     <ProjectReference Include="..\RemoteMan.Core\RemoteMan.Core.csproj" />
     <ProjectReference Include="..\RemoteMan.Data\RemoteMan.Data.csproj" />
     <ProjectReference Include="..\RemoteMan.Protocols\RemoteMan.Protocols.csproj" />

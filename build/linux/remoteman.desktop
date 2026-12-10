@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=RemoteMan
+GenericName=Remote desktop manager
+Comment=RDP, SSH, VNC and web sessions in one window, shared with your team
+Exec=remoteman %u
+Icon=remoteman
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=rdp;ssh;vnc;telnet;remote;desktop;terminal;
+StartupWMClass=remoteman
+StartupNotify=true

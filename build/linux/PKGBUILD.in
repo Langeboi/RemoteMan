@@ -1,0 +1,27 @@
+# Maintainer: RemoteMan <https://github.com/Langeboi/RemoteMan>
+# Built from the release's linux-x64 archive (self-contained: no .NET install needed).
+pkgname=remoteman
+pkgver=@PKGVER@
+pkgrel=1
+pkgdesc="Remote desktop manager: RDP, SSH, VNC and web sessions in one window, shared with your team"
+arch=('x86_64')
+url="https://github.com/Langeboi/RemoteMan"
+license=('custom')
+depends=('freerdp' 'libsecret' 'webkit2gtk-4.1' 'xdg-utils' 'icu' 'libx11' 'libice' 'libsm' 'fontconfig' 'coreutils')
+optdepends=('filezilla: Browse files over SFTP or FTP'
+            'remmina: VNC sessions'
+            'powershell-bin: PowerShell sessions'
+            'xterm: a terminal for Ping and other tools when no other terminal is installed')
+options=('!strip' '!debug')
+source=("@SOURCE@")
+sha256sums=('@SHA256@')
+
+package() {
+  install -d "$pkgdir/opt/remoteman" "$pkgdir/usr/bin"
+  cp -a "$srcdir/remoteman/." "$pkgdir/opt/remoteman/"
+  ln -s /opt/remoteman/remoteman "$pkgdir/usr/bin/remoteman"
+  install -Dm644 "$srcdir/remoteman/share/remoteman.desktop" "$pkgdir/usr/share/applications/remoteman.desktop"
+  for s in 16 24 32 48 64 128 256; do
+    install -Dm644 "$srcdir/remoteman/share/icons/remoteman-$s.png" "$pkgdir/usr/share/icons/hicolor/${s}x${s}/apps/remoteman.png"
+  done
+}
