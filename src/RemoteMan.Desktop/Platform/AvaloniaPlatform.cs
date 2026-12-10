@@ -98,6 +98,7 @@ public sealed class AvaloniaPlatform : IUiPlatform
 
     public void CopyImage(object image)
     {
+        if (image is AnimatedGif g) image = g.First;
         if (image is Bitmap b && Clipboard is { } cb) _ = cb.SetBitmapAsync(b);
     }
 
@@ -141,8 +142,15 @@ public sealed class AvaloniaPlatform : IUiPlatform
 
     public object? LoadImage(byte[] data, int decodeWidth = 0)
     {
+        // Animated GIFs play in chat and the GIPHY picker; everything else is a still picture.
+        if (decodeWidth == 0 && AnimatedGif.IsGif(data) && AnimatedGif.TryDecode(data) is { } gif) return gif;
         using var ms = new MemoryStream(data);
-        return decodeWidth > 0 ? Bitmap.DecodeToWidth(ms, decodeWidth) : new Bitmap(ms);
+        var bmp = new Bitmap(ms);
+        // Large pictures are scaled down to save memory; small ones stay as they are.
+        if (decodeWidth <= 0 || bmp.PixelSize.Width <= decodeWidth) return bmp;
+        bmp.Dispose();
+        ms.Position = 0;
+        return Bitmap.DecodeToWidth(ms, decodeWidth);
     }
 
     // Sharing an RDP tab's picture needs a screen-sharing engine; Linux has none built in yet (SSH tabs share fine).
