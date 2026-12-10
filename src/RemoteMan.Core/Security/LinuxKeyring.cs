@@ -116,6 +116,10 @@ public sealed class KeyringSecretProtector : ISecretProtector
         return "K1" + Convert.ToBase64String([.. nonce, .. tag, .. cipher]);
     }
 
+    /// <summary>True for a protected secret from either platform ("K1…" here, "D1…" DPAPI on Windows), false for plain text.</summary>
+    public static bool LooksProtected(string? text) =>
+        text is { Length: > 2 } && (text.StartsWith("D1", StringComparison.Ordinal) || text.StartsWith("K1", StringComparison.Ordinal));
+
     public string Unprotect(string protectedText)
     {
         if (!protectedText.StartsWith("K1", StringComparison.Ordinal))

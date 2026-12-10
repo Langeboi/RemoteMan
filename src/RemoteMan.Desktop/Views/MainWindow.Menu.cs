@@ -59,6 +59,7 @@ public partial class MainWindow
         menu.Items.Add(Item("Data sources…", OpenDataSources));
         menu.Items.Add(Item(HostedAccount.Instance.IsSignedIn ? $"RemoteMan account ({HostedAccount.Instance.Account})…" : "Sign in to RemoteMan…", () => _ = OpenAccountAsync()));
         menu.Items.Add(Item("Import…", () => OpenImport()));
+        menu.Items.Add(Item("Scan network…", () => _vm.NetworkScanDialog?.Invoke(null)));
         menu.Items.Add(Item("Export and backup…", () => Dialogs.RunModal<object?>(new BackupWindow(_vm), this)));
         menu.Items.Add(Item("Restore from backup…", () => Dialogs.RunModal<object?>(new BackupWindow(_vm, section: 2), this)));
         menu.Items.Add(Preferences());
@@ -82,9 +83,10 @@ public partial class MainWindow
         m.Items.Add(new Separator());
         m.Items.Add(Item("Oxidized settings…", () => _vm.OxidizedSettingsCommand.Execute(null)));
         m.Items.Add(Item("Oxidized device list…", () => _vm.OxidizedDevicesCommand.Execute(null)));
+        m.Items.Add(new Separator());
+        m.Items.Add(Item("Gateway settings…", OpenGatewaySettings));
         if (_vm.Chat.IsAvailable)
         {
-            m.Items.Add(new Separator());
             m.Items.Add(Item("Chat GIFs (GIPHY)…", OpenGiphySettings));
         }
         return m;
@@ -179,6 +181,7 @@ public partial class MainWindow
         var w = new SetupWindow(_settings, rerun: true);
         Dialogs.RunModal<bool?>(w, this);
         if (DataSourceKey() != before || w.IntegrationsChanged) _ = _vm.ReloadDataSourceAsync();
+        ReloadAi();
         if (w.ImportAfter is { } source) OpenImport(source);
         if (!w.NeedsRestart) return;
         if (Dialogs.Choose("Restart to apply setup",
@@ -238,6 +241,7 @@ public partial class MainWindow
         menu.Items.Add(Item("Expand all", () => SetExpanded(true)));
         menu.Items.Add(Item("Collapse all", () => SetExpanded(false)));
         menu.Items.Add(Item("Import…", () => OpenImport()));
+        menu.Items.Add(Item("Scan network…", () => _vm.NetworkScanDialog?.Invoke(null)));
         if (sender is Control c) menu.ShowAt(c);
     }
 

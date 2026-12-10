@@ -97,4 +97,14 @@ public class LinuxPlatformTests
         Assert.Contains("Windows", ex.Message);
         Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(() => new KeyringSecretProtector(new byte[32]).Unprotect(t));
     }
+
+    [Fact]
+    public void ProtectedSecretsAreRecognisedOnBothPlatforms()
+    {
+        // The gateway token is saved protected: "K1…" on Linux must be unprotected too, not only Windows' "D1…".
+        Assert.True(KeyringSecretProtector.LooksProtected(new KeyringSecretProtector(new byte[32]).Protect("token")));
+        Assert.True(KeyringSecretProtector.LooksProtected("D1AAAA"));
+        Assert.False(KeyringSecretProtector.LooksProtected("plain-token"));
+        Assert.False(KeyringSecretProtector.LooksProtected(null));
+    }
 }
