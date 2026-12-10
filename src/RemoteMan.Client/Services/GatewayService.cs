@@ -59,7 +59,13 @@ public sealed class GatewayService
         try
         {
             _cfg = cfg;
-            var token = cfg.Token.StartsWith("D1", StringComparison.Ordinal) ? new LocalSecretProtector().Unprotect(cfg.Token) : cfg.Token;
+            // Saved protected ("D1…" on Windows, "K1…" on Linux); older settings may hold the token as typed.
+            var token = cfg.Token;
+            if (LocalSecretProtector.IsProtected(token))
+            {
+                try { token = new LocalSecretProtector().Unprotect(token); }
+                catch (System.Security.Cryptography.CryptographicException) when (!OperatingSystem.IsWindows() && !token.StartsWith("D1", StringComparison.Ordinal)) { }
+            }
             _client = new GatewayClient(new Uri(cfg.Url), token);
             // A connector (or the relay link) died under open sessions: they reconnect at once, even with
             // auto-reconnect off, and land on the site's other connector; the database clears its dead pool.

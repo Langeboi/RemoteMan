@@ -87,6 +87,12 @@ RDP tab through X11.
 - **Oxidized**: settings, linking entries to devices, the device list Oxidized gets from the RemoteMan server, and the
   **config backups** tab with every saved version, what changed between two versions, find, copy and save.
 - **What's new** tab, opened after an update and from ☰ > What's new.
+- **Network scan** (☰ > Scan network, or right-click a folder): finds machines on your subnets, tries saved and typed
+  logins, and creates entries with their services.
+- **AI apps (MCP)**: the AI button in the title bar (Ctrl+Shift+A) lets Claude Desktop, Claude Code or VS Code use
+  RemoteMan, with the same permissions and activity log as Windows.
+- **Gateway**: ☰ > Integrations > Gateway settings takes an invite link, and the Gateway pill in the status bar shows
+  the relay, sites, tunnels and traffic, and switches between Auto, Connected and Disconnected.
 - **Updates**: the app checks the release page (stable or test channel), downloads the .deb or Arch package and
   installs it through `pkexec`. Without `pkexec` it shows the install command to copy.
 
@@ -95,7 +101,6 @@ RDP tab through X11.
 These screens have Windows versions that haven't been redrawn for Linux yet. Until they are, their tabs show a short
 note:
 
-- Network scan, the AI apps (MCP) page, gateway settings
 - SFTP and FTP file tabs, opening a tab in its own window
 
 ## Differences from Windows that stay
