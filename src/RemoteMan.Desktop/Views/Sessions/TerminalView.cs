@@ -3,6 +3,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using RemoteMan.App.Services;
 using RemoteMan.App.ViewModels;
@@ -36,6 +37,21 @@ public sealed class TerminalView : Border
     private bool _logAtLineStart = true;
     private RemoteMan.Core.Terminal.LoginScriptRunner? _script;
 
+    /// <summary>Keys and pastes from the page. Set by the SSH tab for broadcast typing; otherwise they go to the channel.</summary>
+    /// <summary>Ctrl+Shift+E, S or M pressed in the terminal page (WebKit keeps those keys from the window).</summary>
+    public Action<string>? Shortcut { get; set; }
+
+    public Action<string>? Input { get; set; }
+
+    /// <summary>Files pasted into the terminal (copied in a file manager): the SSH tab uploads them over SFTP.</summary>
+    public Func<IReadOnlyList<string>, Task>? PasteFiles { get; set; }
+
+    /// <summary>The SSH connection, once logged in (SFTP opens on it). Null for Telnet and serial.</summary>
+    public SshSession? Ssh => _ssh;
+
+    /// <summary>Sends straight to the channel, past broadcast.</summary>
+    public void SendRaw(string data) => _chan?.Send(data);
+
     public TerminalView(SshSessionViewModel vm)
     {
         _vm = vm;
@@ -66,7 +82,7 @@ public sealed class TerminalView : Border
 
     private Task<(uint Cols, uint Rows)> TerminalSize() => _termReady ? Task.FromResult((_cols, _rows)) : _termSize.Task;
 
-    private void FocusTerminal()
+    public void FocusTerminal()
     {
         _web.Focus();
         Post(new { t = "focus" });
@@ -104,12 +120,16 @@ public sealed class TerminalView : Border
                 await StartAsync();
                 break;
             case "data":
-                if (!_vm.InputLocked) _chan?.Send(m.GetProperty("d").GetString() ?? "");
+                if (Input is { } onInput) onInput(m.GetProperty("d").GetString() ?? "");
+                else if (!_vm.InputLocked) _chan?.Send(m.GetProperty("d").GetString() ?? "");
                 break;
             case "resize":
                 _cols = (uint)m.GetProperty("cols").GetInt32(); _rows = (uint)m.GetProperty("rows").GetInt32();
                 _chan?.Resize(_cols, _rows);
                 _vm.SetSize((int)_cols, (int)_rows);
+                break;
+            case "shortcut":
+                Shortcut?.Invoke(m.GetProperty("k").GetString() ?? "");
                 break;
             case "prefs":
                 TerminalPrefs.Save(m.GetProperty("d").GetRawText());
@@ -119,8 +139,18 @@ public sealed class TerminalView : Border
                     await cb.SetTextAsync(text);
                 break;
             case "paste":
-                if (TopLevel.GetTopLevel(this)?.Clipboard is { } clip && await clip.TryGetTextAsync() is { Length: > 0 } paste && !_vm.InputLocked)
-                    _chan?.Send(paste.Replace("\r\n", "\r").Replace('\n', '\r'));
+                if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clip) break;
+                if (await clip.TryGetTextAsync() is { Length: > 0 } paste)
+                {
+                    var data = paste.Replace("\r\n", "\r").Replace('\n', '\r');
+                    if (Input is { } onPaste) onPaste(data);
+                    else if (!_vm.InputLocked) _chan?.Send(data);
+                }
+                else if (PasteFiles is { } upload && await clip.TryGetFilesAsync() is { } files)
+                {
+                    var paths = files.Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
+                    if (paths.Count > 0) await upload(paths);
+                }
                 break;
         }
     }
@@ -269,7 +299,7 @@ public sealed class TerminalView : Border
         Post(new { t = "out", d = chunk });
     }
 
-    private void Post(object message)
+    public void Post(object message)
     {
         if (_closing) return;
         var json = JsonSerializer.Serialize(message);
