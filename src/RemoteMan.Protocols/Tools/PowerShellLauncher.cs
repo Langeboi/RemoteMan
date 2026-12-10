@@ -19,7 +19,7 @@ public static class PowerShellLauncher
         if (!string.IsNullOrWhiteSpace(s.ConfigurationName)) args += $" -ConfigurationName {Quote(s.ConfigurationName!)}";
 
         var script = "$Host.UI.RawUI.WindowTitle = " + Quote($"{endpoint.Host} (PowerShell remoting)") + "; ";
-        var psi = new ProcessStartInfo(PowerShellExe()) { UseShellExecute = false };
+        var psi = new ProcessStartInfo(OperatingSystem.IsLinux() ? "pwsh" : PowerShellExe()) { UseShellExecute = false };
         if (!cred.UseWindowsLogin && !string.IsNullOrEmpty(cred.UserName))
         {
             var user = string.IsNullOrEmpty(cred.Domain) || cred.UserName!.Contains('\\') || cred.UserName.Contains('@') ? cred.UserName! : $"{cred.Domain}\\{cred.UserName}";
@@ -33,10 +33,17 @@ public static class PowerShellLauncher
             args += " -Credential $c";
         }
         script += $"Enter-PSSession {args}";
-        psi.ArgumentList.Add("-NoExit");
-        psi.ArgumentList.Add("-NoLogo");
-        psi.ArgumentList.Add("-Command");
-        psi.ArgumentList.Add(script);
+        string[] psArgs = ["-NoExit", "-NoLogo", "-Command", script];
+        if (OperatingSystem.IsLinux())
+        {
+            // PowerShell 7 on Linux reaches WinRM only with the PSWSMan module (Install-Module PSWSMan); it opens in a terminal window.
+            var pwsh = Linux.LinuxTools.Find("pwsh", "pwsh-preview", "/opt/microsoft/powershell/7/pwsh")
+                       ?? throw new FileNotFoundException("PowerShell 7 isn't installed (https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-linux).");
+            var env = psi.Environment.TryGetValue("REMOTEMAN_PS_PW", out var v) && v is not null ? new Dictionary<string, string> { ["REMOTEMAN_PS_PW"] = v } : null;
+            Linux.LinuxTools.RunInTerminal(pwsh, psArgs, env, $"{endpoint.Host} (PowerShell remoting)");
+            return;
+        }
+        foreach (var a in psArgs) psi.ArgumentList.Add(a);
         // A console program started without a shell gets its own console window.
         psi.CreateNoWindow = false;
         Process.Start(psi);

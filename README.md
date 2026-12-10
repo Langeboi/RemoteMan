@@ -180,6 +180,10 @@ To try a build before it's released, open a run of the
 `RemoteMan-Setup-…` artifact (sign in to GitHub first). Test builds are numbered below the next release
 (`0.3.0-ci.42` while 0.3.0 is the next release), so an installed test build updates to the real release when it comes out.
 
+### Linux
+
+Debian/Ubuntu (`.deb`) and Arch (`.pkg.tar.zst` and `PKGBUILD`) packages are on every release and test build. To build them yourself, run `build/linux/package.sh <version>`. See [docs/linux.md](docs/linux.md) for how to install them, what the Linux app does so far, and where it differs from Windows.
+
 ### Build the installer yourself
 
 Useful when SmartScreen stops the downloaded installer (it is unsigned for now): a file you build on your own
