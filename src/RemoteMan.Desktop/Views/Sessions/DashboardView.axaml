@@ -20,7 +20,7 @@
     </DataTemplate>
   </UserControl.Resources>
   <Panel>
-    <ScrollViewer IsVisible="{Binding !ShowingEntry}">
+    <ScrollViewer IsVisible="{Binding !ShowingEntry}" v:SmoothScroll.IsEnabled="True">
       <StackPanel Margin="20,18" Spacing="14">
         <DockPanel>
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
