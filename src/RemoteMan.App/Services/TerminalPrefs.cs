@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using RemoteMan.Core.Terminal;
 
 namespace RemoteMan.App.Services;
 
@@ -32,6 +33,7 @@ public static class TerminalPrefs
         o["fontFamily"] ??= DefaultFont;
         o["fontSize"] ??= 13;
         o["scrollback"] ??= 10000;
+        o["highlight"] ??= TerminalHighlight.DefaultPreset;
         return o;
     }
 
@@ -72,6 +74,39 @@ public static class TerminalPrefs
         }
         catch (JsonException) { }
     }
+
+    // ---------------- text highlighting ----------------
+
+    /// <summary>The highlighting preset (Off, Standard, Network devices...).</summary>
+    public static string HighlightPreset => TerminalHighlight.FindPreset(Get("highlight")).Name;
+
+    /// <summary>Rules the user switched on or off on top of the preset.</summary>
+    public static Dictionary<string, bool> HighlightOverrides()
+    {
+        var d = new Dictionary<string, bool>();
+        if (Load()["highlightRules"] is JsonObject o)
+            foreach (var (k, v) in o)
+                if (v is JsonValue jv && jv.TryGetValue<bool>(out var on)) d[k] = on;
+        return d;
+    }
+
+    /// <summary>Saves the preset and per-rule switches; open terminals pick them up right away.</summary>
+    public static void SetHighlight(string preset, IReadOnlyDictionary<string, bool> overrides)
+    {
+        var o = Chosen();
+        o["highlight"] = TerminalHighlight.FindPreset(preset).Name;
+        if (overrides.Count == 0) o.Remove("highlightRules");
+        else
+        {
+            var r = new JsonObject();
+            foreach (var (k, v) in overrides) r[k] = v;
+            o["highlightRules"] = r;
+        }
+        Write(o);
+    }
+
+    /// <summary>The rules that are on, for the terminal page.</summary>
+    public static JsonArray HighlightRulesJson() => TerminalHighlight.ToJson(TerminalHighlight.Enabled(HighlightPreset, HighlightOverrides()));
 
     private static void Write(JsonObject o)
     {

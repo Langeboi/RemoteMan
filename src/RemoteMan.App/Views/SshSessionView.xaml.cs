@@ -763,6 +763,8 @@ public partial class SshSessionView : UserControl
             if (st.FontSize > 0) look["fontSize"] = st.FontSize;
             if (st.Scrollback > 0) look["scrollback"] = st.Scrollback;
         }
+        look.Remove("highlightRules");
+        look["highlight"] = TerminalPrefs.HighlightRulesJson();
         if (Web.CoreWebView2 is { } core) core.PostWebMessageAsJson("{\"t\":\"look\",\"d\":" + look.ToJsonString() + "}");
     }
 
@@ -789,6 +791,16 @@ public partial class SshSessionView : UserControl
         menu.Items.Add(Sub("Font", TerminalPrefs.Fonts.Select(f => (f, f == font, (Action)(() => TerminalPrefs.Set("fontFamily", f))))));
         menu.Items.Add(Sub($"Font size ({size})", new[] { 10, 11, 12, 13, 14, 15, 16, 18, 20 }.Select(n => (n.ToString(), n == size, (Action)(() => TerminalPrefs.Set("fontSize", n))))));
         menu.Items.Add(Sub("Scrollback", TerminalPrefs.Scrollbacks.Select(n => ($"{n:N0} lines", n == scroll, (Action)(() => TerminalPrefs.Set("scrollback", n))))));
+        var preset = TerminalPrefs.HighlightPreset;
+        var changed = TerminalPrefs.HighlightOverrides().Count > 0;
+        var hl = Sub("Text highlighting", RemoteMan.Core.Terminal.TerminalHighlight.Presets.Select(p =>
+            (p.Name == preset && changed ? p.Name + " (changed)" : p.Name, p.Name == preset,
+             (Action)(() => TerminalPrefs.SetHighlight(p.Name, new Dictionary<string, bool>())))));
+        hl.Items.Add(new Separator());
+        var more = new MenuItem { Header = "Rules and colours..." };
+        more.Click += (_, _) => (Application.Current.MainWindow as MainWindow)?.OpenTheme();
+        hl.Items.Add(more);
+        menu.Items.Add(hl);
         menu.Items.Add(new Separator());
         var find = new MenuItem { Header = "Find in scrollback", InputGestureText = "Ctrl+Shift+F" };
         find.Click += (_, _) => Post(new { t = "find" });

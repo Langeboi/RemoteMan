@@ -3,12 +3,14 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using RemoteMan.App.Services;
+using RemoteMan.Core.Terminal;
 
 namespace RemoteMan.App.Views;
 
 /// <summary>
 /// More > Theme: the shading level, then a card per colour theme, each with a small picture of the app drawn in that theme's colours
 /// (tree with a selected row, a tab, a button). Picking one and pressing Apply returns its id.
+/// Below them, terminal text highlighting: a preset, per-rule switches and a live preview.
 /// </summary>
 public sealed class ThemeWindow : Window
 {
@@ -17,6 +19,26 @@ public sealed class ThemeWindow : Window
 
     private Shading _shading;
     private readonly Dictionary<Shading, Button> _shadingButtons = new();
+
+    private string _hlPreset;
+    private readonly Dictionary<string, bool> _hlOverrides;
+    private readonly string _hlInitial;
+    private readonly Dictionary<string, Button> _hlButtons = new();
+    private readonly Dictionary<string, CheckBox> _hlChecks = new();
+    private TextBlock? _hlDescription;
+    private WrapPanel? _hlRules;
+    private IReadOnlyList<HighlightRule>? _hlRulesFor;
+    private StackPanel? _hlPreview;
+    private bool _hlUpdating;
+
+    /// <summary>The terminal highlighting preset picked.</summary>
+    public string PickedHighlight => _hlPreset;
+
+    /// <summary>Rules switched on or off on top of the preset.</summary>
+    public IReadOnlyDictionary<string, bool> PickedHighlightOverrides => _hlOverrides;
+
+    /// <summary>The highlighting differs from what it was when the window opened.</summary>
+    public bool HighlightChanged => HighlightKey() != _hlInitial;
 
     /// <summary>The theme picked when Apply was pressed.</summary>
     public string Picked => _picked;
@@ -28,8 +50,11 @@ public sealed class ThemeWindow : Window
     {
         _picked = Themes.Find(currentId).Id;
         _shading = currentShading;
+        _hlPreset = TerminalPrefs.HighlightPreset;
+        _hlOverrides = TerminalPrefs.HighlightOverrides();
+        _hlInitial = HighlightKey();
         Title = "Theme";
-        Width = 860; Height = 640; MinWidth = 520; MinHeight = 420;
+        Width = 860; Height = 720; MinWidth = 520; MinHeight = 420;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
         if (TryFindResource("RemoteManWindow") is Style ws) Style = ws;
@@ -41,7 +66,7 @@ public sealed class ThemeWindow : Window
         footer.SetResourceReference(Border.BorderBrushProperty, "Border");
         DockPanel.SetDock(footer, Dock.Bottom);
         var bar = new DockPanel { LastChildFill = false };
-        var note = new TextBlock { Text = "RemoteMan restarts to apply a new theme or shading. Your open tabs can be reopened.", VerticalAlignment = VerticalAlignment.Center, FontSize = 11 };
+        var note = new TextBlock { Text = "RemoteMan restarts to apply a new theme or shading; your open tabs can be reopened. Terminal highlighting applies right away.", VerticalAlignment = VerticalAlignment.Center, FontSize = 11 };
         note.SetResourceReference(TextBlock.ForegroundProperty, "Faint");
         bar.Children.Add(note);
         var cancel = new Button { Content = "Cancel", MinWidth = 76, IsCancel = true, Margin = new Thickness(6, 0, 0, 0) };
@@ -85,6 +110,7 @@ public sealed class ThemeWindow : Window
         stack.Children.Add(shadingRow);
         stack.Children.Add(themeLabel);
         stack.Children.Add(cards);
+        stack.Children.Add(HighlightSection());
         var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = stack };
         scroll.SetResourceReference(BackgroundProperty, "Panel");
         root.Children.Add(scroll);
@@ -92,6 +118,143 @@ public sealed class ThemeWindow : Window
         Content = root;
         Highlight();
         HighlightShading();
+        RefreshHighlighting();
+    }
+
+    // ---------------- terminal text highlighting ----------------
+
+    private string HighlightKey() => _hlPreset + "|" + string.Join(",", _hlOverrides.OrderBy(p => p.Key).Select(p => $"{p.Key}={p.Value}"));
+
+    private static readonly string[] SampleLines =
+    [
+        "Dec  9 10:48:01 core-sw1 %LINK-3-UPDOWN: Interface GigabitEthernet1/0/24, changed state to down",
+        "2026-12-09 10:48:02 INFO  connected to 10.0.20.5:22 in 182ms",
+        "2026-12-09 10:48:03 WARNING retrying https://nas.lab.local/api (attempt 2)",
+        "2026-12-09 10:48:04 ERROR failed to open /var/log/app.log: permission denied",
+        "Gi1/0/1   uplink-fw   connected    10   a-full  a-1000",
+        "Gi1/0/2               notconnect   20   auto    auto",
+        "ether 00:1a:2b:3c:4d:5e  inet6 fe80::1/64   [  OK  ] Started nginx",
+        "! uplink to core",
+        "interface Gi1/0/24",
+        " switchport mode trunk",
+        " no shutdown",
+    ];
+
+    private FrameworkElement HighlightSection()
+    {
+        var section = new StackPanel { Margin = new Thickness(16, 6, 16, 16) };
+        var title = new TextBlock { Text = "Terminal text highlighting", FontWeight = FontWeights.SemiBold };
+        title.SetResourceReference(TextBlock.ForegroundProperty, "TextStrong");
+        section.Children.Add(title);
+        var hint = new TextBlock
+        {
+            Text = "Colours errors, warnings, addresses, paths and network-gear output in SSH, Telnet and serial terminals as it arrives. " +
+                   "Text a program already colours, and full-screen programs like vim or htop, are left as they are.",
+            FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 8),
+        };
+        hint.SetResourceReference(TextBlock.ForegroundProperty, "Faint");
+        section.Children.Add(hint);
+
+        var presets = new WrapPanel();
+        foreach (var p in TerminalHighlight.Presets)
+        {
+            var b = new Button { Content = p.Name, MinWidth = 76, Height = 26, Margin = new Thickness(0, 0, 6, 6), ToolTip = p.Description, Padding = new Thickness(10, 0, 10, 0) };
+            b.Click += (_, _) => { _hlPreset = p.Name; _hlOverrides.Clear(); RefreshHighlighting(); };
+            _hlButtons[p.Name] = b;
+            presets.Children.Add(b);
+        }
+        section.Children.Add(presets);
+        _hlDescription = new TextBlock { FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
+        _hlDescription.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+        section.Children.Add(_hlDescription);
+
+        // Preview: sample output in the default terminal colours, coloured by the rules that are on.
+        _hlPreview = new StackPanel();
+        var preview = new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(0x14, 0x15, 0x17)), Padding = new Thickness(10, 8, 10, 8),
+            CornerRadius = new CornerRadius(3), BorderThickness = new Thickness(1), Child = _hlPreview, Margin = new Thickness(0, 0, 0, 10),
+        };
+        preview.SetResourceReference(Border.BorderBrushProperty, "Border");
+        section.Children.Add(preview);
+
+        // One switch per rule, with its colour. Rebuilt when the preset brings its own rules (MobaXterm).
+        _hlRules = new WrapPanel();
+        section.Children.Add(_hlRules);
+        return section;
+    }
+
+    private void BuildRuleChecks(HighlightPreset preset)
+    {
+        if (_hlRules is null || ReferenceEquals(_hlRulesFor, preset.Available)) return;
+        _hlRulesFor = preset.Available;
+        _hlRules.Children.Clear();
+        _hlChecks.Clear();
+        foreach (var r in preset.Available)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(2), Background = HexBrush(r.Preview), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(new TextBlock { Text = r.Name, VerticalAlignment = VerticalAlignment.Center });
+            var check = new CheckBox { Content = row, Width = 230, Margin = new Thickness(0, 0, 8, 6), ToolTip = "For example: " + r.Example };
+            check.Checked += (_, _) => Toggle(r.Id, true);
+            check.Unchecked += (_, _) => Toggle(r.Id, false);
+            _hlChecks[r.Id] = check;
+            _hlRules.Children.Add(check);
+        }
+    }
+
+    private void Toggle(string id, bool on)
+    {
+        if (_hlUpdating) return;
+        var inPreset = TerminalHighlight.FindPreset(_hlPreset).OnByDefault.Contains(id);
+        if (on == inPreset) _hlOverrides.Remove(id); else _hlOverrides[id] = on;
+        RefreshHighlighting();
+    }
+
+    private void RefreshHighlighting()
+    {
+        var preset = TerminalHighlight.FindPreset(_hlPreset);
+        var primary = TryFindResource("PrimaryButton") as Style;
+        foreach (var (name, b) in _hlButtons)
+        {
+            if (name == preset.Name && primary is not null) b.Style = primary;
+            else b.ClearValue(StyleProperty);
+        }
+        if (_hlDescription is not null)
+            _hlDescription.Text = preset.Description + (_hlOverrides.Count > 0 ? " You changed some rules below; pick the preset again to go back to its own." : "");
+
+        var enabled = TerminalHighlight.Enabled(preset.Name, _hlOverrides);
+        BuildRuleChecks(preset);
+        _hlUpdating = true;
+        foreach (var (id, check) in _hlChecks) check.IsChecked = enabled.Any(r => r.Id == id);
+        _hlUpdating = false;
+
+        if (_hlPreview is null) return;
+        _hlPreview.Children.Clear();
+        var plain = HexBrush("#DDE1E6");
+        foreach (var line in SampleLines)
+        {
+            var tb = new TextBlock { FontFamily = new FontFamily("Consolas, Courier New"), FontSize = 12, Foreground = plain, TextWrapping = TextWrapping.NoWrap };
+            var pos = 0;
+            foreach (var (start, length, rule) in TerminalHighlight.Spans(line, enabled))
+            {
+                if (start > pos) tb.Inlines.Add(new System.Windows.Documents.Run(line[pos..start]));
+                var run = new System.Windows.Documents.Run(line.Substring(start, length)) { Foreground = HexBrush(rule.Preview) };
+                if (rule.Bold) run.FontWeight = FontWeights.Bold;
+                if (rule.Underline) run.TextDecorations = TextDecorations.Underline;
+                tb.Inlines.Add(run);
+                pos = start + length;
+            }
+            if (pos < line.Length) tb.Inlines.Add(new System.Windows.Documents.Run(line[pos..]));
+            _hlPreview.Children.Add(tb);
+        }
+    }
+
+    private static SolidColorBrush HexBrush(string hex)
+    {
+        var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        b.Freeze();
+        return b;
     }
 
     private void HighlightShading()
