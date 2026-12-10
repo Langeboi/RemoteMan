@@ -60,14 +60,15 @@ public static class Dialogs
     };
 
     /// <summary>A question with buttons; the index picked, or -1 when closed. The first button is the default.</summary>
-    public static int Choose(string title, string text, string[] buttons, Window? owner = null)
+    public static int Choose(string title, string text, string[] buttons, Window? owner = null, Control? extra = null)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
         var panel = new StackPanel();
         panel.Children.Add(Heading(title));
         panel.Children.Add(Body(text));
+        if (extra is not null) { extra.Margin = new Thickness(0, 0, 0, 16); panel.Children.Add(extra); }
         panel.Children.Add(row);
-        var w = Shell(title, panel);
+        var w = Shell(title, panel, extra is null ? 440 : Math.Max(440, (double.IsNaN(extra.Width) ? 400 : extra.Width) + 40));
         for (var i = 0; i < buttons.Length; i++)
         {
             var index = i;
@@ -79,6 +80,26 @@ public static class Dialogs
         w.KeyDown += (_, e) => { if (e.Key == Key.Escape) w.Close(-1); };
         var r = RunModal<int?>(w, owner);
         return r ?? -1;
+    }
+
+    /// <summary>A message with an OK button.</summary>
+    public static void Info(string title, string text, Window? owner = null) => Choose(title, text, ["OK"], owner);
+
+    /// <summary>Something went wrong: a message with an OK button.</summary>
+    public static void Error(string title, string text, Window? owner = null) => Choose(title, text, ["OK"], owner);
+
+    /// <summary>Opens a file; null when cancelled. Patterns like "*.pfx".</summary>
+    public static async Task<string?> PickFileAsync(Window owner, string title, string? folder = null, params (string Name, string[] Patterns)[] filters)
+    {
+        var sp = owner.StorageProvider;
+        var opts = new Avalonia.Platform.Storage.FilePickerOpenOptions
+        {
+            Title = title, AllowMultiple = false,
+            FileTypeFilter = filters.Select(f => new Avalonia.Platform.Storage.FilePickerFileType(f.Name) { Patterns = f.Patterns }).ToList(),
+        };
+        if (folder is not null && Directory.Exists(folder)) opts.SuggestedStartLocation = await sp.TryGetFolderFromPathAsync(new Uri(Path.GetFullPath(folder)));
+        var files = await sp.OpenFilePickerAsync(opts);
+        return files.Count > 0 ? Avalonia.Platform.Storage.StorageProviderExtensions.TryGetLocalPath(files[0]) : null;
     }
 
     /// <summary>A destructive question: true means go ahead.</summary>

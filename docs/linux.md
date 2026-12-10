@@ -38,11 +38,14 @@ RDP tab through X11.
 - Files dropped on an RDP tab: `~/.config/RemoteMan/Transfer/<entry>/`, shown on the remote computer as
   `\\tsclient\RemoteMan`.
 
-## What the first test build does
+## What works in the test builds
 
 - The entry tree, search and quick connect, the dashboard, and the overview of the selected entry.
-- Creating and editing entries: name, hosts, port or address, and login. Settings the Linux editor doesn't show yet
-  are kept unchanged when you save.
+- **The full entry editor**, the same as on Windows: every protocol's settings, fallback hosts, saved or typed logins
+  (password, SSH key, certificate, secret), the password generator, 2FA secrets (also read from a copied screenshot or
+  an image of the QR code), custom icons and vendor marks, tab colours, custom fields, folder defaults, Zabbix links,
+  and "Pick on page" for web logins. The New menu lists every entry type and your templates, and the templates
+  manager (make, change, starter templates, Save as template on an entry) works as on Windows.
 - **SSH, Telnet and serial tabs**: the same xterm.js terminal as Windows, with jump hosts, port forwards, the session
   log, login scripts, copy on select, paste on right-click, and automatic reconnect.
 - **RDP tabs**: FreeRDP is docked in the tab and resizes with it, and the remote desktop follows the new size. The
@@ -60,7 +63,6 @@ RDP tab through X11.
 These screens have Windows versions that haven't been redrawn for Linux yet. Until they are, their tabs show a short
 note:
 
-- The full entry editor (every protocol page, icons, custom fields, templates)
 - SFTP side panel and snippets in SSH tabs, broadcast input
 - Chat, sharing a terminal tab, the share bar
 - Zabbix, Oxidized and config backups screens, network scan, import and backup

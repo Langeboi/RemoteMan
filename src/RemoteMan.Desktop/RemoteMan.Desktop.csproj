@@ -24,6 +24,7 @@
     <!-- WebView2 on Windows, WebKitGTK on Linux (MIT). Web and terminal tabs. -->
     <PackageReference Include="Avalonia.Controls.WebView" Version="12.1.2" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
   </ItemGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />

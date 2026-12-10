@@ -33,8 +33,25 @@ public partial class MainWindow : Window
         };
         _vm.EditDialog = (entry, store, protector) =>
         {
-            var w = new EntryEditor(entry, store, protector);
-            return Dialogs.RunModal<bool?>(w, this) == true ? [entry] : null;
+            var w = new Views.Editor.EntryEditorWindow(entry, store, protector)
+            {
+                Zabbix = _vm.ZabbixSnapshot,
+                TemplateHeading = _vm.EditingFromTemplate is { } t
+                    ? $"New {RemoteMan.App.Views.IconCatalog.KindName(EntryNode.KindTagFor(entry.Kind))} entry from template {t.Name}"
+                      + (t.Template?.CompanionKind is { } ck ? $" (also makes a {ck} entry)" : "")
+                    : null,
+            };
+            if (Dialogs.RunModal<bool?>(w, this) != true) return null;
+            // A login typed in the entry and kept as a reusable credential is saved first.
+            return w.NewCredential is { } cred ? [cred, entry] : [entry];
+        };
+        _vm.TemplatesDialog = () => Dialogs.RunModal<object?>(new Views.Editor.TemplatesWindow(_vm), this);
+        _vm.SaveAsTemplateDialog = entry => Dialogs.RunModal<object?>(
+            new Views.Editor.TemplatesWindow(_vm, RemoteMan.Core.Model.EntryTemplates.FromEntry(entry, entry.Name + " template")), this);
+        _vm.ZabbixLinkDialog = (snap, entry) =>
+        {
+            var dlg = new Views.Editor.ZabbixLinkWindow(snap, entry);
+            return Dialogs.RunModal<bool?>(dlg, this) == true ? dlg.ChosenHostId ?? "" : null;
         };
         _vm.AskReopen = names =>
         {
@@ -152,12 +169,22 @@ public partial class MainWindow : Window
     }
 
     private void OnMenuConnect(object? sender, RoutedEventArgs e) { if (MenuNode(sender) is { } n) _vm.ConnectCommand.Execute(n); }
-    private void OnMenuEdit(object? sender, RoutedEventArgs e) { if (MenuNode(sender) is not null) _vm.EditCommand.Execute(null); }
-    private void OnMenuDuplicate(object? sender, RoutedEventArgs e) { if (MenuNode(sender) is not null) _vm.DuplicateCommand.Execute(null); }
+    private void OnMenuEdit(object? sender, RoutedEventArgs e) { if (MenuNode(sender) is not null) Dispatcher.UIThread.Post(() => _vm.EditCommand.Execute(null), DispatcherPriority.Background); }
+    private void OnMenuDuplicate(object? sender, RoutedEventArgs e) { if (MenuNode(sender) is not null) Dispatcher.UIThread.Post(() => _vm.DuplicateCommand.Execute(null), DispatcherPriority.Background); }
     private void OnMenuFavorite(object? sender, RoutedEventArgs e) { if (MenuNode(sender) is not null) _vm.ToggleFavoriteCommand.Execute(null); }
     private void OnMenuCopyUser(object? sender, RoutedEventArgs e) { if (MenuNode(sender) is not null) _vm.CopyUserNameCommand.Execute(null); }
     private void OnMenuCopyPassword(object? sender, RoutedEventArgs e) { if (MenuNode(sender) is not null) _vm.CopyPasswordCommand.Execute(null); }
-    private void OnMenuDelete(object? sender, RoutedEventArgs e) { if (MenuNode(sender) is not null) _vm.DeleteCommand.Execute(null); }
+    private void OnNewMenuOpening(object? sender, EventArgs e)
+    {
+        if (sender is MenuFlyout f) NewEntryMenu.Fill(f.Items, _vm, _vm.NewEntryParent);
+    }
+
+    private void OnMenuSaveTemplate(object? sender, RoutedEventArgs e)
+    {
+        if (MenuNode(sender) is { Entry: { IsConnectable: true } entry }) Dispatcher.UIThread.Post(() => _vm.SaveAsTemplateDialog?.Invoke(entry), DispatcherPriority.Background);
+    }
+
+    private void OnMenuDelete(object? sender, RoutedEventArgs e) { if (MenuNode(sender) is not null) Dispatcher.UIThread.Post(() => _vm.DeleteCommand.Execute(null), DispatcherPriority.Background); }
 
     // ---------------- tabs ----------------
 
