@@ -25,7 +25,7 @@
       </Grid>
     </DataTemplate>
   </UserControl.Resources>
-  <ScrollViewer>
+  <ScrollViewer v:SmoothScroll.IsEnabled="True">
     <StackPanel Margin="28,22" MaxWidth="880" HorizontalAlignment="Left" Spacing="16">
       <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
