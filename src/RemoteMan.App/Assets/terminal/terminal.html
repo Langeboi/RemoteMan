@@ -35,7 +35,23 @@
 <script src="vendor/addon-search.js"></script>
 <script src="highlight.js"></script>
 <script>
-  const host = window.chrome.webview;
+  // The Windows app talks to this page over WebView2's chrome.webview. The cross-platform app (?host=av, WebKitGTK
+  // on Linux) sends with invokeCSharpAction and calls window.__rmHost(message) to deliver.
+  const host = (() => {
+    if (!new URLSearchParams(location.search).has('host') && window.chrome && window.chrome.webview) return window.chrome.webview;
+    const listeners = [];
+    window.__rmHost = m => { for (const f of listeners) f({ data: m }); };
+    // The bridge is injected as the page loads: anything said before it exists waits for it.
+    const waiting = [];
+    const bridge = () => {
+      if (window.external && typeof window.external.invokeCSharpAction === 'function') return s => window.external.invokeCSharpAction(s);
+      const wk = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.postAvWebViewMessage;
+      return wk ? s => wk.postMessage(s) : null;
+    };
+    const drain = () => { const b = bridge(); if (!b) return setTimeout(drain, 30); while (waiting.length) b(waiting.shift()); };
+    const send = m => { waiting.push(JSON.stringify(m)); if (waiting.length === 1) drain(); };
+    return { postMessage: send, postMessageWithAdditionalObjects: send, addEventListener: (_, f) => listeners.push(f) };
+  })();
   const THEMES = {
     // Default: saturated ANSI colours on the app's dark background, so ls, htop, git and prompts pop.
     'RemoteMan': { background: '#141517', foreground: '#DDE1E6', cursor: '#3FB8A4', cursorAccent: '#141517', selectionBackground: '#2F4A66',

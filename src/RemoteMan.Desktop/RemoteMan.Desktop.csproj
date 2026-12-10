@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- RemoteMan's cross-platform app (Avalonia): Linux today, and the Windows app once it has every feature of the
+       WPF one. The view models, settings and protocols are the same code as the Windows app's (RemoteMan.Client). -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>RemoteMan.Desktop</RootNamespace>
+    <AssemblyName>remoteman</AssemblyName>
+    <ApplicationIcon>Assets\remoteman.ico</ApplicationIcon>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <TieredPGO>true</TieredPGO>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- Same version as the Windows app (release automation reads it from RemoteMan.App.csproj and passes -p:Version). -->
+    <Version>0.2.3</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\RemoteMan.Client\RemoteMan.Client.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.1" />
+    <!-- WebView2 on Windows, WebKitGTK on Linux (MIT). Web and terminal tabs. -->
+    <PackageReference Include="Avalonia.Controls.WebView" Version="12.1.2" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+    <!-- The terminal page (xterm.js) is the Windows app's own; only its vendor files are fetched separately (below). -->
+    <Content Include="..\RemoteMan.App\Assets\terminal\*.*" LinkBase="Assets\terminal" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\RemoteMan.App\changelog.json" LogicalName="RemoteMan.changelog.json" Condition="Exists('..\RemoteMan.App\changelog.json')" />
+  </ItemGroup>
+
+  <!-- xterm.js (MIT), fetched once into obj/xterm. Its own folder, not the Windows app's: the two projects build in
+       parallel and would otherwise download the same files at the same time. -->
+  <PropertyGroup>
+    <XtermVendorDir>$(MSBuildProjectDirectory)\obj\xterm</XtermVendorDir>
+  </PropertyGroup>
+  <Target Name="FetchXterm" Condition="!Exists('$(XtermVendorDir)\xterm.js') Or !Exists('$(XtermVendorDir)\addon-search.js')">
+    <DownloadFile SourceUrl="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js" DestinationFolder="$(XtermVendorDir)" Retries="3" />
+    <DownloadFile SourceUrl="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css" DestinationFolder="$(XtermVendorDir)" Retries="3" />
+    <DownloadFile SourceUrl="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js" DestinationFolder="$(XtermVendorDir)" Retries="3" />
+    <DownloadFile SourceUrl="https://cdn.jsdelivr.net/npm/@xterm/addon-search@0.15.0/lib/addon-search.js" DestinationFolder="$(XtermVendorDir)" Retries="3" />
+  </Target>
+  <Target Name="IncludeXterm" BeforeTargets="BeforeBuild" DependsOnTargets="FetchXterm">
+    <ItemGroup>
+      <_XtermFile Include="$(XtermVendorDir)\*" />
+      <Content Include="@(_XtermFile)" Link="Assets\terminal\vendor\%(_XtermFile.Filename)%(_XtermFile.Extension)" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+</Project>

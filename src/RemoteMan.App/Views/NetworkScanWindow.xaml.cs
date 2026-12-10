@@ -393,7 +393,7 @@ public partial class NetworkScanWindow : Window
         var user = UserBox.Text.Trim();
         if (user.Length == 0 || PassBox.Password.Length == 0) { UserBox.Focus(); return; }
         var domain = DomainBox.Text.Trim() is { Length: > 0 } d ? d : null;
-        var login = new ScanLogin { UserName = user, Domain = domain, ProtectedPassword = new DpapiSecretProtector().Protect(PassBox.Password) };
+        var login = new ScanLogin { UserName = user, Domain = domain, ProtectedPassword = new LocalSecretProtector().Protect(PassBox.Password) };
         _cfg.Logins.Add(login);
         _creds.Add(new ScanCredentialRow { Typed = login, Selected = true });
         UserBox.Text = "";
@@ -429,7 +429,7 @@ public partial class NetworkScanWindow : Window
 
         var creds = new List<ScanCredential>();
         var skipped = new List<string>();
-        var dpapi = new DpapiSecretProtector();
+        var dpapi = new LocalSecretProtector();
         foreach (var row in _creds.Where(c => c.Selected))
         {
             try

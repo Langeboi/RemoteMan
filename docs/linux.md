@@ -1,0 +1,81 @@
+# RemoteMan on Linux
+
+RemoteMan for Linux is the cross-platform app in `src/RemoteMan.Desktop`, built with Avalonia. It runs the same
+view models, settings, data sources and protocol code as the Windows app (`src/RemoteMan.Client`,
+`src/RemoteMan.Protocols`). Only the screens are new. Once it can do everything the WPF app can, Windows will use it
+too.
+
+## Install
+
+Every release and test build has these files:
+
+| Distribution | File | Install |
+|---|---|---|
+| Debian 13+, Ubuntu 24.04+, Mint 22+, Pop!_OS 24.04+ | `remoteman_<version>_amd64.deb` | `sudo apt install ./remoteman_<version>_amd64.deb` |
+| Arch, Manjaro, EndeavourOS | `remoteman-<version>-1-x86_64.pkg.tar.zst` | `sudo pacman -U remoteman-<version>-1-x86_64.pkg.tar.zst` |
+| Arch (build it yourself) | `PKGBUILD` | `makepkg -si` in a folder containing the PKGBUILD |
+| Any other x86-64 distribution | `remoteman-<version>-linux-x64.tar.gz` | Unpack the archive and run `remoteman/remoteman` |
+
+The app is self-contained, so .NET doesn't need to be installed. The packages pull in what the app uses from the
+system:
+
+| Used for | Debian / Ubuntu | Arch |
+|---|---|---|
+| RDP tabs | `freerdp3-x11` (on Debian 12, from bookworm-backports) | `freerdp` (3.x) |
+| Saved passwords in the keyring | `libsecret-tools` | `libsecret` |
+| Web and terminal tabs | `libwebkit2gtk-4.1-0` | `webkit2gtk-4.1` |
+| Opening links and folders | `xdg-utils` | `xdg-utils` |
+
+The app runs on X11 and on Wayland desktops. On Wayland it uses XWayland, because FreeRDP's window is docked into the
+RDP tab through X11.
+
+## Where things are kept
+
+- Settings and the local database: `~/.config/RemoteMan/`
+- The key that protects saved passwords: stored in the desktop keyring (GNOME Keyring or KWallet, through the
+  Secret Service). On systems without a keyring it's kept in `~/.local/share/RemoteMan/local.key`, readable only by
+  you.
+- Files dropped on an RDP tab: `~/.config/RemoteMan/Transfer/<entry>/`, shown on the remote computer as
+  `\\tsclient\RemoteMan`.
+
+## What the first test build does
+
+- The entry tree, search and quick connect, the dashboard, and the overview of the selected entry.
+- Creating and editing entries: name, hosts, port or address, and login. Settings the Linux editor doesn't show yet
+  are kept unchanged when you save.
+- **SSH, Telnet and serial tabs**: the same xterm.js terminal as Windows, with jump hosts, port forwards, the session
+  log, login scripts, copy on select, paste on right-click, and automatic reconnect.
+- **RDP tabs**: FreeRDP is docked in the tab and resizes with it, and the remote desktop follows the new size. The
+  entry's RDP settings (RD Gateway, multi-monitor full screen, clipboard, drives, sound, microphone, printers,
+  colour depth, speed) are passed to FreeRDP. It reconnects automatically when the connection drops.
+- **Web tabs**: WebKitGTK with self-signed certificates accepted (per entry), the login filled in and submitted, and
+  Proxmox console sign-in.
+- Shared data sources (PostgreSQL, SQL Server, MySQL, RemoteMan server), the gateway and presence all work, because
+  they run the same code as on Windows.
+- External tools: VNC opens in TigerVNC, RealVNC, TightVNC or Remmina. Browse files opens FileZilla. Ping and
+  PowerShell open in your terminal. WinBox uses the native Linux WinBox 4.
+
+## Coming in the next test builds
+
+These screens have Windows versions that haven't been redrawn for Linux yet. Until they are, their tabs show a short
+note:
+
+- The full entry editor (every protocol page, icons, custom fields, templates)
+- SFTP side panel and snippets in SSH tabs, broadcast input
+- Chat, sharing a terminal tab, the share bar
+- Zabbix, Oxidized and config backups screens, network scan, import and backup
+- Settings, theme picker, data source manager, the MCP / AI page, What's new
+
+## Differences from Windows that stay
+
+Some Windows features have no Linux equivalent. Where a close substitute exists, the Linux app uses it:
+
+| Windows | Linux |
+|---|---|
+| Sharing the picture of an RDP tab with teammates (Windows Desktop Sharing) | No Linux equivalent yet. Sharing SSH tabs works the same. |
+| "Windows login" (single sign-on) for RDP, web and SQL Server | The entry needs a saved login. Kerberos (`kinit`) may stand in where it's set up, but it isn't tested yet. |
+| Dropping files straight onto the remote desktop | Drop them on the strip at the top of the RDP tab. They appear in `\\tsclient\RemoteMan`. Copying and pasting files works too. |
+| Code-signed installer and automatic updates (Velopack) | Updates come as a new .deb or Arch package from the release page. |
+| Passwords protected with Windows DPAPI | Passwords are protected with a key kept in the desktop keyring. Passwords saved on Windows in a local data source can't be read on Linux. Shared data sources that use a vault passphrase work on both. |
+| UltraVNC | Not available for Linux. VNC opens in TigerVNC, RealVNC, TightVNC or Remmina. |
+| PowerShell remoting (WinRM) to Windows hosts | Needs PowerShell 7 with the PSWSMan module on Linux. |

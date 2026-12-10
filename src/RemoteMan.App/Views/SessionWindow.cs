@@ -44,7 +44,7 @@ public sealed class SessionWindow : Window
         var root = new DockPanel();
         DockPanel.SetDock(bar, Dock.Bottom);
         root.Children.Add(bar);
-        if (vm.TabBrush is { } brush) { var stripe = new Border { Height = 3, Background = brush }; DockPanel.SetDock(stripe, Dock.Top); root.Children.Add(stripe); }
+        if (vm.TabBrush is System.Windows.Media.Brush brush) { var stripe = new Border { Height = 3, Background = brush }; DockPanel.SetDock(stripe, Dock.Top); root.Children.Add(stripe); }
         root.Children.Add(new ContentControl { Content = vm, Focusable = false });
         Content = root;
 

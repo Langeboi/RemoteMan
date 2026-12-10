@@ -1,8 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- Two builds: net10.0-windows for the Windows app (embedded mstscax RDP, Desktop Sharing, WinForms helpers) and
+       net10.0 for Linux, which leaves the Windows-only files out (Linux/ holds their equivalents and builds in both). -->
   <PropertyGroup>
-    <TargetFramework>net10.0-windows</TargetFramework>
-    <UseWindowsForms>true</UseWindowsForms>
+    <TargetFrameworks>net10.0-windows;net10.0</TargetFrameworks>
     <RootNamespace>RemoteMan.Protocols</RootNamespace>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\RemoteMan.Core\RemoteMan.Core.csproj" />
@@ -11,6 +15,11 @@
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
     <PackageReference Include="System.IO.Ports" Version="10.0.15" />
     <PackageReference Include="FluentFTP" Version="52.1.0" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' != 'net10.0-windows'">
+    <Compile Remove="Rdp\RdpControl.cs;Rdp\CopyOnSelect.cs;Rdp\DropPaste.cs;Rdp\DesktopShare.cs;Rdp\SsoPolicy.cs" />
   </ItemGroup>
 </Project>

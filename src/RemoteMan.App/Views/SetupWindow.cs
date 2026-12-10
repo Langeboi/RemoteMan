@@ -402,7 +402,7 @@ public sealed class SetupWindow : Window
         var cards = new WrapPanel();
         foreach (var t in Themes.All)
         {
-            var c = t.Resolve();
+            var c = Services.Themes.Resolve(t);
             var body = new StackPanel();
             var sw = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
             foreach (var k in new[] { "Bg", "Panel", "ButtonBorder", "Accent" })

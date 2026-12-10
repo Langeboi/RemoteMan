@@ -5,15 +5,6 @@ using System.Windows.Media;
 
 namespace RemoteMan.App.Views;
 
-/// <summary>A donut slice or legend row.</summary>
-public sealed record ChartSlice(string Name, int Count, Brush Brush, string? Note = null);
-
-/// <summary>A point on an area chart: one value per stacked series (bottom first), the x label and the hover text.</summary>
-public sealed record ChartPoint(double[] Values, string? Label, string Hover);
-
-/// <summary>A column: value, x label (null = no label), hover text, and whether it is the highlighted one (today).</summary>
-public sealed record ChartColumn(double Value, string? Label, string Hover, bool Highlight = false);
-
 /// <summary>Shared drawing for the dashboard's small charts: theme colors, text and the hover label.</summary>
 public abstract class DashChart : FrameworkElement
 {
@@ -28,8 +19,8 @@ public abstract class DashChart : FrameworkElement
     internal static readonly Brush Cross = Services.Themes.GetBrush("TabLine");
 
     /// <summary>Categorical hues for series and slices, in fixed order (validated for the dark surface).</summary>
-    public static readonly Brush[] Series = new[] { "#3987e5", "#d95926", "#199e70", "#c98500", "#d55181" }.Select(Frozen).ToArray();
-    public static readonly Brush Other = Frozen("#5B636C");
+    public static readonly Brush[] Series = ChartColors.SeriesHex.Select(Frozen).ToArray();
+    public static readonly Brush Other = Frozen(ChartColors.OtherHex);
 
     internal static Brush Frozen(string hex)
     {
@@ -128,7 +119,7 @@ public sealed class DonutChart : DashChart
             if (s.Count == 0) continue;
             var sweep = s.Count / (double)total * Math.PI * 2;
             var grow = i == Hover ? 3 : 0;
-            dc.DrawGeometry(s.Brush, null, Arc(c, r + grow, ri, a0 + gap / 2, a0 + sweep - gap / 2));
+            dc.DrawGeometry((Brush)s.Brush, null, Arc(c, r + grow, ri, a0 + gap / 2, a0 + sweep - gap / 2));
             a0 += sweep;
         }
         if (Hover >= 0 && Hover < slices.Count)

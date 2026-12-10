@@ -4,13 +4,17 @@ using RemoteMan.Core.Model;
 
 namespace RemoteMan.Protocols.Ssh;
 
-/// <summary>"Open with > Browse files (WinSCP)" for SSH entries.</summary>
+/// <summary>"Open with > Browse files" for SSH entries: WinSCP on Windows; on Linux FileZilla, else the desktop's file manager (sftp://).</summary>
 public static class WinScp
 {
-    public static bool IsInstalled => FindExe() is not null;
+    public static bool IsInstalled => OperatingSystem.IsLinux() ? Linux.LinuxTools.Find("filezilla", "xdg-open", "gio") is not null : FindExe() is not null;
+
+    /// <summary>What "Browse files" opens on this computer, for the menu.</summary>
+    public static string ToolName => !OperatingSystem.IsLinux() ? "WinSCP" : Linux.LinuxTools.Find("filezilla") is not null ? "FileZilla" : "file manager";
 
     public static void Open(HostEndpoint ep, ResolvedCredential cred)
     {
+        if (OperatingSystem.IsLinux()) { OpenLinux(ep, cred); return; }
         var exe = FindExe() ?? throw new FileNotFoundException("WinSCP isn't installed.");
         var psi = new ProcessStartInfo(exe) { UseShellExecute = false };
         var user = Uri.EscapeDataString(cred.UserName ?? "");
@@ -49,5 +53,20 @@ public static class WinScp
             }
         }
         return null;
+    }
+
+    private static void OpenLinux(HostEndpoint ep, ResolvedCredential cred)
+    {
+        var user = Uri.EscapeDataString(cred.UserName ?? "");
+        var port = ep.Port > 0 ? ep.Port : 22;
+        if (Linux.LinuxTools.Find("filezilla") is { } fz)
+        {
+            // FileZilla takes the password in the URL (its documented way); a key needs FileZilla's own key list or an agent.
+            var auth = cred.Password is { Length: > 0 } pw && cred.PrivateKey is null ? $"{user}:{Uri.EscapeDataString(pw)}" : user;
+            Process.Start(new ProcessStartInfo(fz) { UseShellExecute = false, ArgumentList = { $"sftp://{(auth.Length > 0 ? auth + "@" : "")}{ep.Host}:{port}" } });
+            return;
+        }
+        // GNOME Files, Dolphin, Thunar: they ask for the password themselves (and can keep it in the keyring).
+        Linux.LinuxTools.Open($"sftp://{(user.Length > 0 ? user + "@" : "")}{ep.Host}:{port}/");
     }
 }

@@ -1,0 +1,85 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:RemoteMan.App.ViewModels;assembly=RemoteMan.Client"
+             xmlns:v="clr-namespace:RemoteMan.Desktop.Views"
+             x:Class="RemoteMan.Desktop.Views.Sessions.OverviewView"
+             x:DataType="vm:OverviewViewModel" Background="{DynamicResource Bg}">
+  <UserControl.Resources>
+    <DataTemplate x:Key="Row" x:DataType="vm:OverviewRow">
+      <Grid ColumnDefinitions="150,*,Auto" MinHeight="30">
+        <TextBlock Text="{Binding Key}" Classes="muted" VerticalAlignment="Center" />
+        <SelectableTextBlock Grid.Column="1" Text="{Binding Value}" VerticalAlignment="Center" TextWrapping="Wrap" />
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+          <Button Classes="flat" Width="26" Height="24" Padding="0" IsVisible="{Binding CanReveal}" Command="{Binding ToggleRevealCommand}" ToolTip.Tip="Show or hide">
+            <Path Classes="icon muted" Data="M1.5,8 C3.5,4 12.5,4 14.5,8 C12.5,12 3.5,12 1.5,8 Z M10,8 A2,2 0 1 1 6,8 A2,2 0 1 1 10,8 Z" />
+          </Button>
+          <Button Classes="flat" Width="26" Height="24" Padding="0" IsVisible="{Binding Open, Converter={x:Static ObjectConverters.IsNotNull}}"
+                  Command="{Binding Open}" ToolTip.Tip="{Binding OpenTip}">
+            <Path Classes="icon muted" Data="M9,2.5 h4.5 v4.5 M13.5,2.5 L7.5,8.5 M12,9.5 v4 h-9.5 v-9.5 h4" />
+          </Button>
+          <Button Classes="flat" Width="26" Height="24" Padding="0" IsVisible="{Binding Copy, Converter={x:Static ObjectConverters.IsNotNull}}"
+                  Command="{Binding Copy}" ToolTip.Tip="{Binding CopyTip}">
+            <Path Classes="icon muted" Data="M5.5,5.5 h8 v8 h-8 z M3,10.5 h-0.5 v-8 h8 v0.5" />
+          </Button>
+        </StackPanel>
+      </Grid>
+    </DataTemplate>
+  </UserControl.Resources>
+  <ScrollViewer>
+    <StackPanel Margin="28,22" MaxWidth="880" HorizontalAlignment="Left" Spacing="16">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
+          <Button Classes="accent" Content="Open session" IsVisible="{Binding CanConnect}" Command="{Binding Main.ConnectCommand, FallbackValue={x:Null}}" />
+          <Button Content="Edit" Command="{Binding Main.EditCommand, FallbackValue={x:Null}}" />
+        </StackPanel>
+        <Path DockPanel.Dock="Left" Classes="icon" Width="24" Height="24" Stretch="Uniform" Margin="0,4,14,0" VerticalAlignment="Top"
+              Data="{Binding KindTag, Converter={x:Static v:Conv.KindGlyph}}" />
+        <StackPanel Spacing="2">
+          <TextBlock Text="{Binding Name}" FontSize="20" FontWeight="SemiBold" Classes="strong" TextWrapping="Wrap" />
+          <TextBlock Classes="muted"><Run Text="{Binding KindText}" /><Run Text="  ·  " /><Run Text="{Binding FolderText}" /></TextBlock>
+          <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Margin="0,6,0,0" IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+      </DockPanel>
+
+      <ItemsControl ItemsSource="{Binding Chips}">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:OverviewChip">
+            <Border Classes="card" Padding="10,6" Margin="0,0,8,8">
+              <StackPanel>
+                <TextBlock Text="{Binding Text}" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding Sub}" Classes="muted" FontSize="11" />
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <Border Classes="card">
+        <StackPanel>
+          <TextBlock Classes="cap" Text="{Binding DetailsTitle}" Margin="0,0,0,8" />
+          <ItemsControl ItemsSource="{Binding ConnectionRows}" ItemTemplate="{StaticResource Row}" />
+          <TextBlock Text="{Binding ConnectionNote}" Classes="muted" TextWrapping="Wrap" Margin="0,6,0,0"
+                     IsVisible="{Binding ConnectionNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+      </Border>
+      <Border Classes="card" IsVisible="{Binding HasLogin}">
+        <StackPanel>
+          <TextBlock Classes="cap" Text="LOGIN" Margin="0,0,0,8" />
+          <ItemsControl ItemsSource="{Binding LoginRows}" ItemTemplate="{StaticResource Row}" />
+          <DockPanel IsVisible="{Binding HasTotp}" Margin="0,8,0,0">
+            <TextBlock DockPanel.Dock="Right" Text="{Binding TotpSeconds, StringFormat='{}{0} s'}" Classes="muted" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding TotpTitle}" Classes="muted" Width="150" VerticalAlignment="Center" />
+            <SelectableTextBlock Text="{Binding TotpCode}" FontFamily="{StaticResource MonoFont}" FontSize="16" VerticalAlignment="Center" />
+          </DockPanel>
+        </StackPanel>
+      </Border>
+      <Border Classes="card" IsVisible="{Binding FieldRows.Count, Converter={x:Static v:Conv.NotZero}}">
+        <StackPanel>
+          <TextBlock Classes="cap" Text="FIELDS" Margin="0,0,0,8" />
+          <ItemsControl ItemsSource="{Binding FieldRows}" ItemTemplate="{StaticResource Row}" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>
