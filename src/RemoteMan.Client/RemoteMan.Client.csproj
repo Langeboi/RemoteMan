@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Everything behind the windows that doesn't depend on a UI toolkit: view models, settings, integrations,
+       secrets. Shared by the Windows (WPF) app and the cross-platform Avalonia app; each supplies the few
+       platform pieces (UI thread, clipboard, dialogs, icons) through RemoteMan.App.Platform.Ui. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>RemoteMan.App</RootNamespace>
+    <AssemblyName>RemoteMan.Client</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\RemoteMan.Core\RemoteMan.Core.csproj" />
+    <ProjectReference Include="..\RemoteMan.Data\RemoteMan.Data.csproj" />
+    <ProjectReference Include="..\RemoteMan.Protocols\RemoteMan.Protocols.csproj" />
+    <ProjectReference Include="..\RemoteMan.Gateway\RemoteMan.Gateway.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="RemoteMan" />
+    <InternalsVisibleTo Include="RemoteMan.Desktop" />
+  </ItemGroup>
+</Project>

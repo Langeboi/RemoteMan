@@ -15,9 +15,6 @@ public sealed record ThemeDef(string Id, string Name, string Description, IReadO
 /// <see cref="Apply"/> writes the chosen theme's colours over those keys. Everything in the app looks its colours up
 /// with StaticResource, so a different theme takes effect on the next start.
 /// </summary>
-/// <summary>How much light and shadow the controls get. Subtle is the default.</summary>
-public enum Shading { Flat, Subtle, Raised }
-
 public static class Themes
 {
     public const string DefaultId = "graphite";

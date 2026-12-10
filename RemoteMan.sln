@@ -21,6 +21,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RemoteMan.Gateway", "src\Re
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RemoteMan.Gateway.Server", "src\RemoteMan.Gateway.Server\RemoteMan.Gateway.Server.csproj", "{D3D16926-5337-4C09-B1D1-BCDE8CEA994E}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RemoteMan.Client", "src\RemoteMan.Client\RemoteMan.Client.csproj", "{DAE18D3F-7BED-4110-989D-E0C60FB10DA3}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -115,6 +117,18 @@ Global
 		{D3D16926-5337-4C09-B1D1-BCDE8CEA994E}.Release|x64.Build.0 = Release|Any CPU
 		{D3D16926-5337-4C09-B1D1-BCDE8CEA994E}.Release|x86.ActiveCfg = Release|Any CPU
 		{D3D16926-5337-4C09-B1D1-BCDE8CEA994E}.Release|x86.Build.0 = Release|Any CPU
+		{DAE18D3F-7BED-4110-989D-E0C60FB10DA3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DAE18D3F-7BED-4110-989D-E0C60FB10DA3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DAE18D3F-7BED-4110-989D-E0C60FB10DA3}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{DAE18D3F-7BED-4110-989D-E0C60FB10DA3}.Debug|x64.Build.0 = Debug|Any CPU
+		{DAE18D3F-7BED-4110-989D-E0C60FB10DA3}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{DAE18D3F-7BED-4110-989D-E0C60FB10DA3}.Debug|x86.Build.0 = Debug|Any CPU
+		{DAE18D3F-7BED-4110-989D-E0C60FB10DA3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DAE18D3F-7BED-4110-989D-E0C60FB10DA3}.Release|Any CPU.Build.0 = Release|Any CPU
+		{DAE18D3F-7BED-4110-989D-E0C60FB10DA3}.Release|x64.ActiveCfg = Release|Any CPU
+		{DAE18D3F-7BED-4110-989D-E0C60FB10DA3}.Release|x64.Build.0 = Release|Any CPU
+		{DAE18D3F-7BED-4110-989D-E0C60FB10DA3}.Release|x86.ActiveCfg = Release|Any CPU
+		{DAE18D3F-7BED-4110-989D-E0C60FB10DA3}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -127,5 +141,6 @@ Global
 		{C4A1E7B2-9F3D-4D58-8E6B-2A7C5D1F0B34} = {2F45FB37-02F4-4B32-8269-D1157B8D8319}
 		{6266F09D-F9CA-422F-A25B-81E7162A0849} = {2F45FB37-02F4-4B32-8269-D1157B8D8319}
 		{D3D16926-5337-4C09-B1D1-BCDE8CEA994E} = {2F45FB37-02F4-4B32-8269-D1157B8D8319}
+		{DAE18D3F-7BED-4110-989D-E0C60FB10DA3} = {2F45FB37-02F4-4B32-8269-D1157B8D8319}
 	EndGlobalSection
 EndGlobal

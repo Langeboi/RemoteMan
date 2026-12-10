@@ -52,6 +52,7 @@ public sealed partial class UpdateService : ObservableObject
     private UpdateState _state;
 
     [ObservableProperty] private string _currentVersion;
+    partial void OnCurrentVersionChanged(string value) => AppInfo.CurrentVersion = value;
     [ObservableProperty] private string? _newVersion;
     [ObservableProperty] private string? _releaseNotes;
     [ObservableProperty] private string? _sizeText;
@@ -286,11 +287,5 @@ public sealed partial class UpdateService : ObservableObject
         bytes <= 0 ? null : bytes < 1024 * 1024 ? $"{Math.Max(1, bytes / 1024)} KB" : $"{bytes / (1024.0 * 1024):0.#} MB";
 
     /// <summary>The version this build carries (also used by the MCP bridge, which never starts the update service).</summary>
-    public static string ReadCurrentVersion()
-    {
-        var info = Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        if (info is null) return "dev";
-        var plus = info.IndexOf('+');
-        return plus > 0 ? info[..plus] : info;
-    }
+    public static string ReadCurrentVersion() => AppInfo.ReadCurrentVersion();
 }
