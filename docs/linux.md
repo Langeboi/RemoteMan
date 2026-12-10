@@ -82,6 +82,11 @@ RDP tab through X11.
 - **Sharing a terminal tab** with teammates (right-click the tab or the entry, or Ctrl+Shift+S): the amber share bar
   shows who's watching and who has control; give control, take it back, ask for it, invite more people, or stop.
   Joining a teammate's shared terminal opens it in a tab.
+- **Zabbix**: settings (☰ > Integrations), test connection, import hosts into folders, link entries to hosts, health
+  icons on entries and problem counts on folders, and the Zabbix button in the status bar.
+- **Oxidized**: settings, linking entries to devices, the device list Oxidized gets from the RemoteMan server, and the
+  **config backups** tab with every saved version, what changed between two versions, find, copy and save.
+- **What's new** tab, opened after an update and from ☰ > What's new.
 - **Updates**: the app checks the release page (stable or test channel), downloads the .deb or Arch package and
   installs it through `pkexec`. Without `pkexec` it shows the install command to copy.
 
@@ -90,8 +95,8 @@ RDP tab through X11.
 These screens have Windows versions that haven't been redrawn for Linux yet. Until they are, their tabs show a short
 note:
 
-- Zabbix, Oxidized and config backups screens, network scan
-- The MCP / AI page, What's new
+- Network scan, the AI apps (MCP) page, gateway settings
+- SFTP and FTP file tabs, opening a tab in its own window
 
 ## Differences from Windows that stay
 

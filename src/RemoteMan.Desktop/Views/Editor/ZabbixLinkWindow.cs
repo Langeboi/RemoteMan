@@ -64,7 +64,7 @@ public sealed class ZabbixLinkWindow : Window
         AutomationProperties.SetName(_search, "Search Zabbix hosts");
         AutomationProperties.SetName(_hosts, "Zabbix hosts");
         _hosts.Margin = new Thickness(12, 0, 12, 12);
-        _hosts.ItemTemplate = new FuncDataTemplate<ZabbixHostRow>((r, _) => Row(r), true);
+        _hosts.ItemTemplate = new FuncDataTemplate<ZabbixHostRow>((r, _) => r is null ? null : Row(r), false);
         _hosts.ItemsSource = _all;
 
         var ok = new Button { Content = "OK", MinWidth = 76, IsDefault = true };

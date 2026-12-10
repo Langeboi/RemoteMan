@@ -59,7 +59,9 @@ public static class WhatsNew
 
     private static ChangelogFile Load()
     {
-        using var stream = typeof(WhatsNew).Assembly.GetManifestResourceStream("RemoteMan.changelog.json");
+        // CI embeds the list in the app itself (RemoteMan.App on Windows, RemoteMan.Desktop on Linux), not in this library.
+        using var stream = System.Reflection.Assembly.GetEntryAssembly()?.GetManifestResourceStream("RemoteMan.changelog.json")
+                           ?? typeof(WhatsNew).Assembly.GetManifestResourceStream("RemoteMan.changelog.json");
         if (stream is null) return new ChangelogFile();
         using var reader = new StreamReader(stream);
         return ChangelogFile.Parse(reader.ReadToEnd());

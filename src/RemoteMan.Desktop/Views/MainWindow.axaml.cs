@@ -53,6 +53,21 @@ public partial class MainWindow : Window
             var dlg = new Views.Editor.ZabbixLinkWindow(snap, entry);
             return Dialogs.RunModal<bool?>(dlg, this) == true ? dlg.ChosenHostId ?? "" : null;
         };
+        _vm.ZabbixImportDialog = (snap, store) =>
+        {
+            var dlg = new Views.Integrations.ZabbixImportWindow(snap, store, _vm.ZabbixCfg.Url, _vm.ImportParentFolder());
+            return Dialogs.RunModal<bool?>(dlg, this) == true ? dlg.Plan : null;
+        };
+        _vm.ZabbixSettingsDialog = () =>
+            Dialogs.RunModal<bool?>(new Views.Integrations.ZabbixSettingsWindow(_vm.Integrations, _vm.Store, _vm.Protector), this) == true;
+        _vm.OxidizedLinkDialog = (snap, entry) =>
+        {
+            var dlg = new Views.Integrations.OxidizedLinkWindow(snap, entry);
+            return Dialogs.RunModal<bool?>(dlg, this) == true ? dlg.ChosenNode ?? "" : null;
+        };
+        _vm.OxidizedSettingsDialog = () =>
+            Dialogs.RunModal<bool?>(new Views.Integrations.OxidizedSettingsWindow(_vm.Integrations, _vm.Store, _vm.Protector), this) == true;
+        _vm.OxidizedFeedDialog = () => Dialogs.RunModal<object?>(new Views.Integrations.OxidizedFeedWindow(_vm), this);
         _vm.AskReopen = names =>
         {
             var shown = names.Take(8).Select(n => "  •  " + n).ToList();
@@ -82,6 +97,8 @@ public partial class MainWindow : Window
             if (_settings.Active.Hosted is not null) EnsureVaultPassphrase(_settings.Active);
             try { await _vm.InitializeAsync(); }
             catch (Exception ex) { CrashLog.Write(ex, "startup"); _vm.Message = ex.Message; }
+            // First start after an update: the What's new tab opens by itself.
+            if (RemoteMan.App.Updates.WhatsNew.Pending.Count > 0) _vm.OpenWhatsNew();
             // The first-run setup picked an import source: open the import window on it once the entries are loaded.
             if (ImportAfterLoad is { } source) { ImportAfterLoad = null; Dispatcher.UIThread.Post(() => OpenImport(source), DispatcherPriority.Background); }
         };
