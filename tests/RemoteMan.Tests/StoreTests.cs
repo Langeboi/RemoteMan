@@ -432,7 +432,9 @@ public class EndpointTests
     public async Task TimeoutMovesOnQuickly()
     {
         var resolver = new EndpointResolver(async (host, port, ct) => { if (host == "slow") await Task.Delay(-1, ct); })
-            { Timeout = TimeSpan.FromMilliseconds(150) };
+            // Long stagger and grace: only the timeout can move on to "fast", even when a busy CI runner fires the
+            // timeout timer late (it once took ~700 ms and the grace path reported "slower than a fallback").
+            { Timeout = TimeSpan.FromMilliseconds(150), Stagger = TimeSpan.FromSeconds(10), Grace = TimeSpan.FromSeconds(10) };
         var entry = new Entry { Kind = EntryKind.Ssh, Endpoints = { new("slow"), new("fast") } };
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var r = await resolver.ResolveAsync(entry);
