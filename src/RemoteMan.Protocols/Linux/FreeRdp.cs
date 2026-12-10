@@ -148,6 +148,24 @@ public static class FreeRdp
     public static bool IsNetworkDrop(int code) => code is 128 or 131 or 132 or 142 or 144 or 147;
 }
 
+/// <summary>FreeRDP in a window of its own (Open with, several monitors): what mstsc is on Windows.</summary>
+public static class FreeRdpExternal
+{
+    private static readonly HashSet<FreeRdpSession> Running = new();
+
+    public static void Launch(Entry e, HostEndpoint endpoint, ResolvedCredential cred, ResolvedCredential? gateway = null)
+    {
+        var s = e.Rdp ?? new RdpSettings();
+        // Several monitors only work full screen in FreeRDP.
+        var full = s.Monitors != RdpMonitors.One;
+        var args = FreeRdp.BuildArguments(endpoint, cred, s, new RdpConnectOptions(FullScreen: full, GatewayCredential: gateway, Title: e.Name, OwnFullScreenWindow: full));
+        var session = new FreeRdpSession(cred, gateway);
+        lock (Running) Running.Add(session);
+        session.Exited += _ => { lock (Running) Running.Remove(session); };
+        session.Start(args);
+    }
+}
+
 /// <summary>One running xfreerdp process: starts it, answers its password prompts and reports how it ended.</summary>
 public sealed class FreeRdpSession : IDisposable
 {

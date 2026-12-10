@@ -269,7 +269,7 @@ public sealed class ThemeWindow : Window
 
     private Border Card(ThemeDef t)
     {
-        var c = t.Resolve();
+        var c = Services.Themes.Resolve(t);
         SolidColorBrush B(string k) { var b = new SolidColorBrush(c[k]); b.Freeze(); return b; }
 
         var mini = MiniPreview(t);
@@ -315,7 +315,7 @@ public sealed class ThemeWindow : Window
     /// <summary>A tiny picture of the app in the theme's colours: title strip, tree with one selected row, a tab and two buttons. Also used by the setup window.</summary>
     public static Grid MiniPreview(ThemeDef t)
     {
-        var c = t.Resolve();
+        var c = Services.Themes.Resolve(t);
         SolidColorBrush B(string k) { var b = new SolidColorBrush(c[k]); b.Freeze(); return b; }
 
         // A tiny window: title strip, tree on the left with one selected row, a tab and a button on the right.

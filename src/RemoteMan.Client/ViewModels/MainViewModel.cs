@@ -631,8 +631,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         {
             try
             {
-                await RdpFiles.LaunchMstscAsync(RdpFiles.Write(e, endpoint, cred), endpoint, cred);
-                Message = $"Opened {e.Name} on {(e.Rdp.Monitors == RdpMonitors.All ? "all monitors" : "the chosen monitors")} in Remote Desktop Connection";
+                if (OperatingSystem.IsWindows()) await RdpFiles.LaunchMstscAsync(RdpFiles.Write(e, endpoint, cred), endpoint, cred);
+                else RemoteMan.Protocols.Linux.FreeRdpExternal.Launch(e, endpoint, cred, GatewayLogin(e));
+                Message = $"Opened {e.Name} on {(e.Rdp.Monitors == RdpMonitors.All ? "all monitors" : "the chosen monitors")} in {ExternalRdpName}";
                 RememberRecent(e);
             }
             catch (Exception ex) { Message = ex.Message; }
@@ -1122,12 +1123,15 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         if (ResolveForConnect(e) is not { } cred) return;
         try
         {
-            var file = RdpFiles.Write(e, ep, cred);
-            await RdpFiles.LaunchMstscAsync(file, ep, cred);
-            Message = $"Opened {e.Name} in Remote Desktop Connection";
+            if (OperatingSystem.IsWindows()) await RdpFiles.LaunchMstscAsync(RdpFiles.Write(e, ep, cred), ep, cred);
+            else RemoteMan.Protocols.Linux.FreeRdpExternal.Launch(e, ep, cred, GatewayLogin(e));
+            Message = $"Opened {e.Name} in {ExternalRdpName}";
         }
         catch (Exception ex) { Message = ex.Message; }
     }
+
+    /// <summary>What "Open with" starts for RDP here: Windows' own client, or FreeRDP in its own window.</summary>
+    public static string ExternalRdpName => OperatingSystem.IsWindows() ? "Remote Desktop Connection" : "FreeRDP";
 
     public void SaveRdpFile(Entry e, string path)
     {
@@ -1141,6 +1145,12 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     {
         var host = e.Endpoints.FirstOrDefault()?.Host ?? (Uri.TryCreate(WebSettings.NormalizeUrl(e.Web?.Url), UriKind.Absolute, out var u) ? u.Host : null);
         if (host is null) { Message = $"{e.Name} has no host"; return; }
+        if (!OperatingSystem.IsWindows())
+        {
+            try { RemoteMan.Protocols.Linux.LinuxTools.RunInTerminal("ping", [host], title: $"ping {host}"); }
+            catch (Exception ex) { Message = ex.Message; }
+            return;
+        }
         var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe") { UseShellExecute = true };
         psi.ArgumentList.Add("/k"); psi.ArgumentList.Add("ping"); psi.ArgumentList.Add("-t"); psi.ArgumentList.Add(host);
         System.Diagnostics.Process.Start(psi);
@@ -1163,7 +1173,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 return;
             }
         }
-        try { WinScp.Open(ep, cred); Message = $"Opened {e.Name} in WinSCP"; }
+        try { WinScp.Open(ep, cred); Message = $"Opened {e.Name} in {WinScp.ToolName}"; }
         catch (Exception ex) { Message = ex.Message; }
     }
 
