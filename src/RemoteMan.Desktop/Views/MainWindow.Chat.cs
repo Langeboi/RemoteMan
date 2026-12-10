@@ -114,6 +114,7 @@ public partial class MainWindow
             "oxlink" => connectable && _vm.OxidizedActive && !oxLinked,
             "oxchange" => connectable && _vm.OxidizedActive && oxLinked,
             "oxopen" => connectable && _vm.SelectedOxidizedLinked,
+            "scanfolder" => n.IsFolder && !n.IsRoot,
             _ => false,
         };
         foreach (var sep in menu.Items.OfType<Separator>().Where(s => s.Tag is "intsep"))
@@ -121,7 +122,7 @@ public partial class MainWindow
         foreach (var item in menu.Items.OfType<MenuItem>())
             item.IsVisible = item.Tag switch
             {
-                "zbxopen" or "zbxlink" or "zbxchange" or "oxbackups" or "oxopen" or "oxlink" or "oxchange" => Integration((string)item.Tag),
+                "zbxopen" or "zbxlink" or "zbxchange" or "oxbackups" or "oxopen" or "oxlink" or "oxchange" or "scanfolder" => Integration((string)item.Tag),
                 "share" => _vm.CanShareSessions && n.Entry.IsConnectable && n.Entry.Kind is RemoteMan.Core.Model.EntryKind.Ssh or RemoteMan.Core.Model.EntryKind.Telnet or RemoteMan.Core.Model.EntryKind.Serial,
                 "chat" => _vm.Chat.IsAvailable && !n.IsRoot,
                 _ => true,
@@ -142,7 +143,12 @@ public partial class MainWindow
 
     private void OnMenuIntegration(object? sender, RoutedEventArgs e)
     {
-        if (MenuNode(sender) is null || sender is not MenuItem { Tag: string tag }) return;
+        if (MenuNode(sender) is not { } node || sender is not MenuItem { Tag: string tag }) return;
+        if (tag == "scanfolder")
+        {
+            Dispatcher.UIThread.Post(() => _vm.NetworkScanDialog?.Invoke(node.Entry.Id), DispatcherPriority.Background);
+            return;
+        }
         System.Windows.Input.ICommand? cmd = tag switch
         {
             "zbxopen" => _vm.OpenInZabbixCommand,
@@ -170,6 +176,7 @@ public partial class MainWindow
     {
         if (e.KeyModifiers != (KeyModifiers.Control | KeyModifiers.Shift)) return false;
         if (e.Key == Key.M && _vm.Chat.IsAvailable) { ToggleChat(); return true; }
+        if (e.Key == Key.A) { ToggleAi(); return true; }
         if (e.Key == Key.S && _vm.Selected is { } n && _vm.CanShareSessions && n.Entry.IsConnectable)
         {
             Dispatcher.UIThread.Post(() => _ = _vm.ShareEntryAsync(n), DispatcherPriority.Background);

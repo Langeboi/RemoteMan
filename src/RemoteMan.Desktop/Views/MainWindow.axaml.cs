@@ -53,6 +53,7 @@ public partial class MainWindow : Window
             var dlg = new Views.Editor.ZabbixLinkWindow(snap, entry);
             return Dialogs.RunModal<bool?>(dlg, this) == true ? dlg.ChosenHostId ?? "" : null;
         };
+        _vm.NetworkScanDialog = folder => Dialogs.RunModal<bool?>(new Views.Integrations.NetworkScanWindow(_vm, _settings, folder), this);
         _vm.ZabbixImportDialog = (snap, store) =>
         {
             var dlg = new Views.Integrations.ZabbixImportWindow(snap, store, _vm.ZabbixCfg.Url, _vm.ImportParentFolder());
@@ -85,6 +86,8 @@ public partial class MainWindow : Window
 
         SessionViews.Register(SessionHost.DataTemplates, _vm);
         SetUpChatAndSharing();
+        SetUpAi();
+        SetUpGateway();
         TitleBar.PointerPressed += OnTitleBarPressed;
         TitleBar.DoubleTapped += (_, _) => ToggleMaximize();
         Search.KeyDown += (_, e) => { if (e.Key == Key.Enter) { _vm.QuickConnectCommand.Execute(null); e.Handled = true; } };

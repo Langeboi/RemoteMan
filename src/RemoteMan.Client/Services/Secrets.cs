@@ -22,6 +22,9 @@ public sealed class LocalSecretProtector : ISecretProtector
         ? "D1" + Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(plaintext), Entropy, DataProtectionScope.CurrentUser))
         : Keyring.Protect(plaintext);
 
+    /// <summary>True for text <see cref="Protect"/> made on either platform ("D1…" DPAPI, "K1…" keyring), false for plain text.</summary>
+    public static bool IsProtected(string? text) => RemoteMan.Core.Security.KeyringSecretProtector.LooksProtected(text);
+
     public string Unprotect(string protectedText)
     {
         if (OperatingSystem.IsWindows() && protectedText.StartsWith("D1", StringComparison.Ordinal))
