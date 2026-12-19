@@ -43,7 +43,33 @@ public partial class NetBoxSettingsWindow : Window
         // Until a test fills the lists, show what's saved.
         Fill(SiteBox, [], n.SiteId, n.SiteName);
         Fill(ClusterBox, [], n.ClusterId, n.ClusterName);
+
+        var px = new List<Choice<Guid?>> { new(null, "None (no Proxmox sync)") };
+        if (store is not null)
+            px.AddRange(store.Entries
+                .Where(e => e.Kind == EntryKind.Proxmox || (e.Kind == EntryKind.Web && LooksLikeProxmox(e)) || e.Id == n.ProxmoxEntryId)
+                .OrderBy(e => e.Kind == EntryKind.Proxmox ? 0 : 1).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(e => new Choice<Guid?>(e.Id, $"{e.Name}" + (e.Kind == EntryKind.Web ? $" ({e.Web?.Url})" : e.Endpoints.Count > 0 ? $" ({e.Endpoints[0]})" : ""))));
+        ProxmoxBox.ItemsSource = px;
+        ProxmoxBox.SelectedItem = px.FirstOrDefault(p => p.Value == n.ProxmoxEntryId) ?? px[0];
+        SyncEnabledBox.IsChecked = n.SyncEnabled;
+        SyncInterfacesBox.IsChecked = n.SyncInterfaces;
+        SyncAddressesBox.IsChecked = n.SyncAddresses;
+        SyncAgentBox.IsChecked = n.SyncGuestAgent;
+        SyncDisksBox.IsChecked = n.SyncDisks;
+        SyncHostPortsBox.IsChecked = n.SyncHostInterfaces;
+        SyncTagsBox.IsChecked = n.SyncTags;
+        SyncPrefixesBox.IsChecked = n.SyncPrefixes;
+        SyncTemplatesBox.IsChecked = n.SyncTemplates;
+        SyncNotesBox.IsChecked = n.SyncNotes;
+        if (shared?.NetBoxSync is { } last) ShowSync(last, shared: true);
+        else SyncStatus.Text = "Not synced yet. Preview shows what would change.";
+        if (shared is null || store is null || protector is null) PreviewButton.IsEnabled = SyncNowButton.IsEnabled = false;
     }
+
+    private static bool LooksLikeProxmox(Entry e) =>
+        e.Web?.Url is { } u && (u.Contains(":8006", StringComparison.Ordinal) || e.Name.Contains("proxmox", StringComparison.OrdinalIgnoreCase)
+                                || e.Name.Contains("pve", StringComparison.OrdinalIgnoreCase));
 
     private static void Fill(System.Windows.Controls.ComboBox box, IReadOnlyList<NetBoxChoice> choices, long? id, string? name)
     {
@@ -69,6 +95,74 @@ public partial class NetBoxSettingsWindow : Window
             SiteName = site?.Value is null ? null : site.Name,
             ClusterId = cluster?.Value,
             ClusterName = cluster?.Value is null ? null : cluster.Name,
+            ProxmoxEntryId = (ProxmoxBox.SelectedItem as Choice<Guid?>)?.Value,
+            SyncEnabled = SyncEnabledBox.IsChecked == true,
+            SyncInterfaces = SyncInterfacesBox.IsChecked == true,
+            SyncAddresses = SyncAddressesBox.IsChecked == true,
+            SyncGuestAgent = SyncAgentBox.IsChecked == true,
+            SyncDisks = SyncDisksBox.IsChecked == true,
+            SyncHostInterfaces = SyncHostPortsBox.IsChecked == true,
+            SyncTags = SyncTagsBox.IsChecked == true,
+            SyncPrefixes = SyncPrefixesBox.IsChecked == true,
+            SyncTemplates = SyncTemplatesBox.IsChecked == true,
+            SyncNotes = SyncNotesBox.IsChecked == true,
+        };
+    }
+
+    private void OnPreview(object sender, RoutedEventArgs e) => _ = RunSyncAsync(apply: false);
+
+    private void OnSyncNow(object sender, RoutedEventArgs e) => _ = RunSyncAsync(apply: true);
+
+    /// <summary>Preview or Sync now with the settings as they are in the box, saved or not.</summary>
+    private async Task RunSyncAsync(bool apply)
+    {
+        if (_shared is null || _store is null || _protector is null) return;
+        var cfg = Read();
+        if (cfg.Url.Length == 0 || Token is not { } token) { ShowSyncText("Enter the NetBox URL and an API token first.", false); return; }
+        if (cfg.ProxmoxEntryId is null) { ShowSyncText("Pick the Proxmox entry to read the cluster through.", false); return; }
+        if (cfg.SiteId is null) { ShowSyncText("Pick a site first (Test connection fills the list).", false); return; }
+        PreviewButton.IsEnabled = SyncNowButton.IsEnabled = false;
+        ShowSyncText(apply ? "Syncing…" : "Working out what would change…", null);
+        var progress = new Progress<string>(t => SyncStatus.Text = t);
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+            var outcome = await new NetBoxSyncService(_shared, _store, _protector).RunNowAsync(cfg, token, apply, progress, cts.Token);
+            ShowSync(outcome.State, outcome.Shared);
+        }
+        catch (Exception ex) { ShowSyncText(ex.Message, false); }
+        finally { PreviewButton.IsEnabled = SyncNowButton.IsEnabled = true; }
+    }
+
+    private void ShowSync(NetBoxSyncState s, bool shared)
+    {
+        var armed = s.Armed ? "" : " Automatic runs stay dry runs until someone presses Sync now.";
+        if (!shared && s.Manual) armed += " Only you see this result: saving it for others takes the right to change shared settings.";
+        ShowSyncText(s.Summary() + armed, s.Error is null ? (s.Creates + s.Updates == 0 || !s.DryRun ? true : null) : false);
+        var lines = new List<string>();
+        if (s.Changes.Count > 0)
+        {
+            lines.Add(s.DryRun ? "Would change:" : "Changes:");
+            lines.AddRange(s.Changes.Select(c => "  " + c));
+        }
+        if (s.Warnings.Count > 0)
+        {
+            if (lines.Count > 0) lines.Add("");
+            lines.Add("Notes:");
+            lines.AddRange(s.Warnings.Select(w => "  " + w));
+        }
+        SyncDetails.Text = string.Join(Environment.NewLine, lines);
+        SyncDetails.Visibility = lines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ShowSyncText(string text, bool? ok)
+    {
+        SyncStatus.Text = text;
+        SyncStatus.Foreground = ok switch
+        {
+            true => (Brush)FindResource("Ok"),
+            false => (Brush)FindResource("Bad"),
+            _ => (Brush)FindResource("Faint"),
         };
     }
 

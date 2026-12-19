@@ -18,21 +18,30 @@ public interface INetBoxLookup
 /// </summary>
 public static class NetBoxLocator
 {
-    public static async Task<NetBoxMatch?> FindAsync(Entry e, INetBoxLookup netbox, CancellationToken ct = default)
+    /// <param name="proxmoxGuests">NetBox VM ids by Proxmox VM id, from the last Proxmox sync.</param>
+    public static async Task<NetBoxMatch?> FindAsync(Entry e, INetBoxLookup netbox, CancellationToken ct = default,
+        IReadOnlyDictionary<int, long>? proxmoxGuests = null)
     {
         if (NetBoxObject.ParseRef(e.NetBoxObject) is { } saved
             && await netbox.GetObjectAsync(saved.Kind, saved.Id, ct) is { } linked)
             return new NetBoxMatch(linked, "Saved link");
 
-        foreach (var ip in Addresses(e))
+        // A Proxmox console entry points at the Proxmox host, so its address would find the host, not the VM.
+        var console = e.Kind == EntryKind.Proxmox;
+        if (console && e.Proxmox is { } px && proxmoxGuests?.TryGetValue(px.VmId, out var vmId) == true
+            && await netbox.GetObjectAsync(NetBoxObjectKind.VirtualMachine, vmId, ct) is { } guest)
+            return new NetBoxMatch(guest, $"Proxmox VM {px.VmId}");
+
+        foreach (var ip in console ? [] : Addresses(e))
         {
             var owners = await netbox.ObjectsWithAddressAsync(ip, ct);
             if (owners.Count == 1) return new NetBoxMatch(owners[0], $"Has the address {ip}");
         }
 
-        foreach (var name in Names(e))
+        foreach (var name in console ? Names(e).Take(1) : Names(e))
         {
             var named = await netbox.ObjectsNamedAsync(name, ct);
+            if (console) named = named.Where(o => o.Kind == NetBoxObjectKind.VirtualMachine).ToList();
             if (named.Count == 1) return new NetBoxMatch(named[0], $"Named {named[0].Name}");
         }
         return null;

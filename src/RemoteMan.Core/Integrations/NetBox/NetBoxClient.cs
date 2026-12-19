@@ -12,7 +12,7 @@ namespace RemoteMan.Core.Integrations.NetBox;
 /// Small NetBox REST client. Authenticates with an API token: NetBox 4.5+ tokens (nbt_…) go as Bearer,
 /// older 40-character tokens as "Token". Reads, plus creating RemoteMan's two custom fields.
 /// </summary>
-public sealed class NetBoxClient : INetBoxLookup, IDisposable
+public sealed class NetBoxClient : INetBoxLookup, INetBoxApi, IDisposable
 {
     /// <summary>The newest NetBox major.minor this version was tested against.</summary>
     public static readonly Version Tested = new(4, 7);
@@ -190,6 +190,23 @@ public sealed class NetBoxClient : INetBoxLookup, IDisposable
         return found;
     }
 
+    // ---- INetBoxApi: what the Proxmox sync reads and writes ----
+
+    /// <summary>Every object at <paramref name="path"/> (e.g. "dcim/devices") matching the filters.</summary>
+    public async Task<IReadOnlyList<JsonNode>> RowsAsync(string path, IReadOnlyDictionary<string, string>? query = null, CancellationToken ct = default)
+    {
+        var q = query is null ? "" : string.Join("&", query.Select(kv => $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value)}"));
+        return await ListAsync($"{path.Trim('/')}/{(q.Length > 0 ? "?" + q : "")}", ct, SyncPages);
+    }
+
+    public Task<JsonNode> GetAsync(string path, long id, CancellationToken ct = default) => GetAsync($"{path.Trim('/')}/{id}/", ct);
+
+    public Task<JsonNode> CreateAsync(string path, JsonNode body, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, $"{path.Trim('/')}/", body, ct);
+
+    public Task<JsonNode> UpdateAsync(string path, long id, JsonNode body, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Patch, $"{path.Trim('/')}/{id}/", body, ct);
+
     private static string Path(NetBoxObjectKind kind) => kind == NetBoxObjectKind.Device ? "dcim/devices/" : "virtualization/virtual-machines/";
 
     private static NetBoxChoice Choice(JsonNode n) => new(Id(n) ?? 0, Name(n));
@@ -206,14 +223,16 @@ public sealed class NetBoxClient : INetBoxLookup, IDisposable
     };
 
     private const int MaxPages = 20;
+    /// <summary>The sync reads whole tables (every VM of a cluster, every IP of a range): up to 100,000 rows.</summary>
+    private const int SyncPages = 400;
 
     /// <summary>Every result of a list call, following "next" up to a limit.</summary>
-    private async Task<List<JsonNode>> ListAsync(string path, CancellationToken ct)
+    private async Task<List<JsonNode>> ListAsync(string path, CancellationToken ct, int maxPages = MaxPages)
     {
         var all = new List<JsonNode>();
         var sep = path.Contains('?') ? '&' : '?';
         string? next = $"{path}{sep}limit=250";
-        for (var page = 0; next is not null && page < MaxPages; page++)
+        for (var page = 0; next is not null && page < maxPages; page++)
         {
             var doc = await GetAsync(next, ct);
             if (doc["results"] is JsonArray results) all.AddRange(results.Where(r => r is not null)!);
@@ -232,6 +251,19 @@ public sealed class NetBoxClient : INetBoxLookup, IDisposable
     private Task<JsonNode> GetAsync(string path, CancellationToken ct) => SendAsync(HttpMethod.Get, path, null, ct);
 
     private async Task<JsonNode> SendAsync(HttpMethod method, string path, JsonNode? body, CancellationToken ct)
+    {
+        // Reads are retried when NetBox is busy or restarting; writes never are, so nothing is made twice.
+        for (var attempt = 0; ; attempt++)
+        {
+            try { return await SendOnceAsync(method, path, body, ct); }
+            catch (NetBoxApiException ex) when (method == HttpMethod.Get && attempt < 2 && ex.Status is 429 or 502 or 503 or 504)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1 << attempt), ct);
+            }
+        }
+    }
+
+    private async Task<JsonNode> SendOnceAsync(HttpMethod method, string path, JsonNode? body, CancellationToken ct)
     {
         var uri = new Uri(_base.ToString().TrimEnd('/') + "/api/" + path);
         using var req = new HttpRequestMessage(method, uri);

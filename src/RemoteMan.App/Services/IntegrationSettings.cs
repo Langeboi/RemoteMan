@@ -32,6 +32,8 @@ public sealed class IntegrationSettings
     public const string OxidizedKey = "integration.oxidized";
     public const string GiphyKey = "integration.giphy";
     public const string NetBoxKey = "integration.netbox";
+    /// <summary>The Proxmox sync's lease and last result (who's syncing, what changed), shared so one RemoteMan writes at a time.</summary>
+    public const string NetBoxSyncKey = "netbox.sync";
 
     private static readonly JsonSerializerOptions Json = new() { Converters = { new JsonStringEnumConverter() } };
 
@@ -72,6 +74,8 @@ public sealed class IntegrationSettings
     public IntegrationOrigin NetBoxOrigin { get; private set; }
     public SharedSetting? NetBoxRow { get; private set; }
     public string? NetBoxProblem { get; private set; }
+    /// <summary>The Proxmox sync's state as last read; see <see cref="NetBoxSyncState"/>.</summary>
+    public NetBoxSyncState? NetBoxSync { get; private set; }
 
     /// <summary>GIPHY for the chat GIF picker: the API key in plain text, or null when there is none.</summary>
     public string? GiphyApiKey { get; private set; }
@@ -145,6 +149,7 @@ public sealed class IntegrationSettings
 
         OxidizedFeedInfo = rows.FirstOrDefault(r => r.Name == OxidizedFeed.FeedKey) is { } feed ? Parse<OxidizedFeedInfo>(feed.Value) : null;
         OxidizedSyncRow = rows.FirstOrDefault(r => r.Name == OxidizedFeed.SyncKey);
+        NetBoxSync = rows.FirstOrDefault(r => r.Name == NetBoxSyncKey) is { } ns ? Parse<NetBoxSyncState>(ns.Value) : null;
         var z = rows.FirstOrDefault(r => r.Name == ZabbixKey);
         var o = rows.FirstOrDefault(r => r.Name == OxidizedKey);
         string? moved = null;
@@ -300,6 +305,23 @@ public sealed class IntegrationSettings
         OxidizedSyncRow = await PutAsync(OxidizedFeed.SyncKey, json, ct);
         await RefreshCacheAsync(ct);
     }
+
+    /// <summary>The Proxmox sync's state straight from the data source (not the copy from the last reload); null when there's none.</summary>
+    public async Task<NetBoxSyncState?> ReadNetBoxSyncAsync(CancellationToken ct = default)
+    {
+        if (!_store.Source.SupportsSettings) return null;
+        var row = (await _store.Source.GetSettingsAsync(ct)).FirstOrDefault(r => r.Name == NetBoxSyncKey);
+        return NetBoxSync = row is null ? null : Parse<NetBoxSyncState>(row.Value);
+    }
+
+    public async Task SaveNetBoxSyncAsync(NetBoxSyncState state, CancellationToken ct = default)
+    {
+        await PutAsync(NetBoxSyncKey, JsonSerializer.Serialize(state, Json), ct);
+        NetBoxSync = state;
+    }
+
+    /// <summary>Whether this login can write the shared sync state (and so take part in the automatic sync).</summary>
+    public bool CanShareSync => _store.IsOnline && _store.Source.SupportsSettings && _store.Source.CanChangeSettings;
 
     /// <summary>Changes whenever the Zabbix settings in use change (to restart polling only when needed).</summary>
     public string ZabbixStamp => JsonSerializer.Serialize(Zabbix, Json) + "\n" + ZabbixToken;
