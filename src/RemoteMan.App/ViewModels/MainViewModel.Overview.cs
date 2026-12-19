@@ -65,6 +65,7 @@ public sealed partial class MainViewModel
         o.IsFavorite = IsFavorite(e);
         o.CanConnect = e.IsConnectable;
         o.CanBackups = OxidizedActive && e.IsConnectable;
+        FillNetBox(o, e);
         o.Description = e.Description?.Trim() ?? "";
         var path = ParentPath(e);
         o.FolderText = path;

@@ -225,6 +225,11 @@
                             <TextBlock Text="Config backups" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
+                    <Button Height="28" Padding="11,0" Margin="0,0,6,0" Command="{Binding Main.OpenInNetBoxCommand}" ToolTip="{Binding NetBoxTip}"
+                            ToolTipService.ShowOnDisabled="True" IsEnabled="{Binding NetBoxFound}" AutomationProperties.Name="Open in NetBox"
+                            Visibility="{Binding ShowNetBox, Converter={StaticResource BoolVis}}">
+                        <TextBlock Text="Open in NetBox" VerticalAlignment="Center" />
+                    </Button>
                     <Button Height="28" Width="28" Padding="0" Command="{Binding Main.ToggleFavoriteCommand}" ToolTip="Add to or remove from favorites"
                             AutomationProperties.Name="Favorite" Visibility="{Binding IsFolder, Converter={StaticResource InvBoolVis}}">
                         <Path x:Name="StarGlyph" Data="{StaticResource G.Star}" Stretch="None" StrokeThickness="1.3" StrokeLineJoin="Round" Stroke="{StaticResource Muted}" VerticalAlignment="Center" HorizontalAlignment="Center">
