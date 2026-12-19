@@ -17,6 +17,7 @@ public sealed partial class MainViewModel
     /// <summary>What was found for each entry lately, keyed by what the lookup depends on so an edit looks again.</summary>
     private readonly Dictionary<Guid, (string Key, DateTime At, NetBoxMatch? Match)> _netBoxFound = new();
     private CancellationTokenSource? _netBoxLookup;
+    private CancellationTokenSource? _netBoxSyncLoop;
 
     public NetBoxConfig NetBoxCfg => _integrations?.NetBox ?? NoNetBox;
 
@@ -31,13 +32,40 @@ public sealed partial class MainViewModel
     {
         StopNetBox();
         NetBoxActive = NetBoxCfg.IsConfigured && _integrations?.NetBoxToken is not null;
+        if (NetBoxActive && NetBoxCfg.CanSyncProxmox && NetBoxCfg.SyncEnabled && _integrations is { } ints && _store is { } store && _protector is { } protector)
+        {
+            var cts = _netBoxSyncLoop = new CancellationTokenSource();
+            _ = NetBoxSyncLoopAsync(new NetBoxSyncService(ints, store, protector), cts.Token);
+        }
         RefreshOverview();
+    }
+
+    /// <summary>
+    /// Every open RemoteMan checks once a minute whether the Proxmox sync is due; the shared lease makes sure only one
+    /// of them runs it every 15 minutes. Results show in NetBox settings.
+    /// </summary>
+    private static async Task NetBoxSyncLoopAsync(NetBoxSyncService sync, CancellationToken ct)
+    {
+        try
+        {
+            // Spread the clients out so they don't all try at the same second after a restart.
+            await Task.Delay(TimeSpan.FromSeconds(20 + Random.Shared.Next(60)), ct);
+            while (!ct.IsCancellationRequested)
+            {
+                try { await sync.TickAsync(ct); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { /* the data source was away: try next minute */ }
+                await Task.Delay(TimeSpan.FromMinutes(1), ct);
+            }
+        }
+        catch (OperationCanceledException) { }
     }
 
     private void StopNetBox()
     {
         _netBoxLookup?.Cancel();
         _netBoxLookup = null;
+        _netBoxSyncLoop?.Cancel();
+        _netBoxSyncLoop = null;
         _netBox?.Dispose();
         _netBox = null;
         _netBoxClientStamp = null;
@@ -75,7 +103,7 @@ public sealed partial class MainViewModel
         try
         {
             var client = await NetBoxClientAsync(ct);
-            var match = await NetBoxLocator.FindAsync(_store?.Effective(e) ?? e, client, ct);
+            var match = await NetBoxLocator.FindAsync(_store?.Effective(e) ?? e, client, ct, _integrations?.NetBoxSync?.GuestIds);
             _netBoxFound[e.Id] = (key, DateTime.UtcNow, match);
             return match;
         }
