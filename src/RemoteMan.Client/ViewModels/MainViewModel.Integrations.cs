@@ -33,6 +33,7 @@ public sealed partial class MainViewModel
         Chat.GiphyChanged();
         await StartZabbixAsync();
         await StartOxidizedAsync();
+        StartNetBox();
     }
 
     /// <summary>True: share them; false: keep them on this PC; null (window closed): ask again next time.</summary>
@@ -54,13 +55,18 @@ public sealed partial class MainViewModel
         _reloadingIntegrations = true;
         try
         {
-            var (z, o, g) = (ints.ZabbixStamp, ints.OxidizedStamp, ints.GiphyStamp);
+            var (z, o, g, n) = (ints.ZabbixStamp, ints.OxidizedStamp, ints.GiphyStamp, ints.NetBoxStamp);
             if (await ints.LoadAsync(null) is { } note) Message = note;
             if (ints.GiphyStamp != g) Chat.GiphyChanged();
             if (ints.ZabbixStamp != z)
             {
                 await StartZabbixAsync();
                 if (announce) Message = $"Zabbix settings were changed for everyone{(ints.ZabbixRow?.UpdatedBy is { } by ? $" by {by}" : "")}";
+            }
+            if (ints.NetBoxStamp != n)
+            {
+                StartNetBox();
+                if (announce) Message = $"NetBox settings were changed for everyone{(ints.NetBoxRow?.UpdatedBy is { } by ? $" by {by}" : "")}";
             }
             if (ints.OxidizedStamp != o)
             {

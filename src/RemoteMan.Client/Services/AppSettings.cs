@@ -187,6 +187,27 @@ public sealed class ZabbixConfig
     public ZabbixMatchOptions MatchOptions => new() { ByAddress = MatchByAddress, ByName = MatchByName, IgnoreBracketSuffix = IgnoreBracketSuffix };
 }
 
+/// <summary>NetBox connection, stored in the data source for everyone on it. RemoteMan keeps NetBox up to date; links live on the entries.</summary>
+public sealed class NetBoxConfig
+{
+    public bool Enabled { get; set; }
+    /// <summary>NetBox's address, e.g. https://netbox.lab.local.</summary>
+    public string Url { get; set; } = "";
+    /// <summary>API token, encrypted with the data source's vault key.</summary>
+    public string? ProtectedToken { get; set; }
+    /// <summary>SSH entry to tunnel the API calls through; null = connect directly.</summary>
+    public Guid? JumpHostEntryId { get; set; }
+    public bool IgnoreCertificateErrors { get; set; } = true;
+    /// <summary>Where new devices and VMs go.</summary>
+    public long? SiteId { get; set; }
+    public string? SiteName { get; set; }
+    /// <summary>The NetBox cluster for the Proxmox VMs and containers.</summary>
+    public long? ClusterId { get; set; }
+    public string? ClusterName { get; set; }
+
+    public bool IsConfigured => Enabled && Url.Length > 0 && !string.IsNullOrEmpty(ProtectedToken);
+}
+
 /// <summary>Oxidized connection (config backups of network gear), stored in the data source for everyone on it. Hand-made links live on the entries.</summary>
 public sealed class OxidizedConfig
 {
