@@ -71,6 +71,8 @@ public partial class MainWindow : Window
         _vm.OxidizedSettingsDialog = () =>
             new OxidizedSettingsWindow(_vm.Integrations, _vm.Store, _vm.Protector) { Owner = this }.ShowDialog() == true;
         _vm.OxidizedFeedDialog = () => new OxidizedFeedWindow(_vm) { Owner = this }.ShowDialog();
+        _vm.NetBoxSettingsDialog = () =>
+            new NetBoxSettingsWindow(_vm.Integrations, _vm.Store, _vm.Protector) { Owner = this }.ShowDialog() == true;
         DataContext = _vm;
         SetUpNotices();
 
@@ -295,6 +297,8 @@ public partial class MainWindow : Window
             m.Items.Add(new Separator());
             m.Items.Add(Cmd("Oxidized settings…", _vm.OxidizedSettingsCommand));
             m.Items.Add(Cmd("Oxidized device list…", _vm.OxidizedDevicesCommand));
+            m.Items.Add(new Separator());
+            m.Items.Add(Cmd("NetBox settings…", _vm.NetBoxSettingsCommand));
             m.Items.Add(new Separator());
             m.Items.Add(Click("Gateway settings…", (_, _) => OpenGatewaySettings()));
             if (_vm.Chat.IsAvailable) m.Items.Add(Click("Chat GIFs (GIPHY)…", (_, _) => OpenGiphySettings()));

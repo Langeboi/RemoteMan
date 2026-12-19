@@ -58,6 +58,7 @@ public static class EntryTemplates
         var p = EntryStore.Clone(prototype);
         p.ZabbixHostId = null;
         p.OxidizedNode = null;
+        p.NetBoxObject = null;
         p.Favorite = false;
         template.Template.Prototype = EntryJson.ToPayload(p);
     }

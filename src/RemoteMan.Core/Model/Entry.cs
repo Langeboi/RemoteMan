@@ -68,6 +68,9 @@ public sealed class Entry
     /// <summary>Oxidized node ("group/name") this entry is linked to by hand. Wins over automatic matching.</summary>
     public string? OxidizedNode { get; set; }
 
+    /// <summary>NetBox device or VM this entry is linked to, as "dcim.device/12" or "virtualization.virtualmachine/48". Wins over finding it by address or name.</summary>
+    public string? NetBoxObject { get; set; }
+
     public RdpSettings? Rdp { get; set; }
     /// <summary>Credential entries: the secret itself. Other entries: the login typed into the entry
     /// (<see cref="LoginSource.Embedded"/>).</summary>

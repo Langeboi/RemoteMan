@@ -25,6 +25,7 @@ public static class EntryJson
         public bool? Favorite { get; set; }
         public string? ZabbixHostId { get; set; }
         public string? OxidizedNode { get; set; }
+        public string? NetBoxObject { get; set; }
         public RdpSettings? Rdp { get; set; }
         public SshSettings? Ssh { get; set; }
         public WebSettings? Web { get; set; }
@@ -55,6 +56,7 @@ public static class EntryJson
         Favorite = e.Favorite ? true : null,
         ZabbixHostId = string.IsNullOrEmpty(e.ZabbixHostId) ? null : e.ZabbixHostId,
         OxidizedNode = string.IsNullOrEmpty(e.OxidizedNode) ? null : e.OxidizedNode,
+        NetBoxObject = string.IsNullOrEmpty(e.NetBoxObject) ? null : e.NetBoxObject,
         Rdp = e.Rdp, Ssh = e.Ssh, Web = e.Web, Vnc = e.Vnc, Credential = e.Credential, Snippet = e.Snippet, Template = e.Template,
         Serial = e.Serial, Ftp = e.Ftp, Proxmox = e.Proxmox, PowerShell = e.PowerShell,
         Icon = string.IsNullOrEmpty(e.Icon) ? null : e.Icon, IconColor = string.IsNullOrEmpty(e.IconColor) ? null : e.IconColor,
@@ -79,6 +81,7 @@ public static class EntryJson
         e.Favorite = p.Favorite == true;
         e.ZabbixHostId = p.ZabbixHostId;
         e.OxidizedNode = p.OxidizedNode;
+        e.NetBoxObject = p.NetBoxObject;
         e.Rdp = p.Rdp; e.Ssh = p.Ssh; e.Web = p.Web; e.Vnc = p.Vnc; e.Credential = p.Credential; e.Snippet = p.Snippet; e.Template = p.Template;
         e.Serial = p.Serial; e.Ftp = p.Ftp; e.Proxmox = p.Proxmox; e.PowerShell = p.PowerShell;
         e.Icon = p.Icon; e.IconColor = p.IconColor;

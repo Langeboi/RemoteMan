@@ -199,6 +199,7 @@ public static class EntryMenu
             if (vm.SelectedOxidizedLinked) open.Items.Add(Item("Oxidized", null, () => vm.OpenInOxidizedCommand.Execute(null)));
             menu.Items.Add(open);
             if (vm.ZabbixActive) menu.Items.Add(Item(vm.SelectedZabbixLinked ? "Change Zabbix link…" : "Link to Zabbix host…", "link", () => vm.LinkToZabbixCommand.Execute(null)));
+            if (vm.NetBoxActive) menu.Items.Add(Item("Open in NetBox", null, () => vm.OpenInNetBoxCommand.Execute(null)));
             if (vm.OxidizedActive)
             {
                 menu.Items.Add(Item("Config backups", null, () => vm.OpenConfigBackupsCommand.Execute(null)));
