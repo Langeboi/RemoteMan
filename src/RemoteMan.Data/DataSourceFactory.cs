@@ -56,18 +56,8 @@ public static class DataSourceFactory
     public static string PostgresPair(IReadOnlyList<string> connectionStrings)
     {
         var first = new Npgsql.NpgsqlConnectionStringBuilder(connectionStrings[0]);
-        var hosts = new List<string>();
-        foreach (var cs in connectionStrings)
-        {
-            var b = new Npgsql.NpgsqlConnectionStringBuilder(cs);
-            foreach (var h in (b.Host ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            {
-                // "host:port" keeps its own port; a bare host gets this line's port.
-                var withPort = h.Contains(':') && !h.StartsWith('[') && h.Count(c => c == ':') == 1 || h.StartsWith('[') && h.Contains("]:")
-                    ? h : $"{h}:{b.Port}";
-                if (!hosts.Contains(withPort, StringComparer.OrdinalIgnoreCase)) hosts.Add(withPort);
-            }
-        }
+        var hosts = connectionStrings.SelectMany(cs => PostgresHosts.Entries(new Npgsql.NpgsqlConnectionStringBuilder(cs)))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (hosts.Count <= 1) return connectionStrings[0];
         first.Host = string.Join(",", hosts);
         if (first.TargetSessionAttributes is null) first.TargetSessionAttributes = "primary";
@@ -76,14 +66,14 @@ public static class DataSourceFactory
         return first.ConnectionString;
     }
 
+    /// <summary>Connect timeout for a database reached through a gateway forwarder.</summary>
+    public const int GatewayConnectSeconds = 20;
+
     /// <summary>
     /// Every server named in a connection string, passed through <paramref name="route"/>. PostgreSQL and MySQL
     /// keep their multi-host lists (each host gets its own route), SQL Server its "host,port". SQLite is unchanged.
     /// TLS still checks the real server name: the host the client sees is only where the bytes go.
     /// </summary>
-    /// <summary>Connect timeout for a database reached through a gateway forwarder.</summary>
-    public const int GatewayConnectSeconds = 20;
-
     public static string RouteHosts(DataSourceKind kind, string cs, Route route)
     {
         switch (kind)
@@ -91,8 +81,7 @@ public static class DataSourceFactory
             case DataSourceKind.PostgreSql:
             {
                 var b = new Npgsql.NpgsqlConnectionStringBuilder(cs);
-                var hosts = (b.Host ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                    .Select(h => SplitHostPort(h, b.Port)).Select(hp => route(hp.Host, hp.Port)).Select(r => $"{r.Host}:{r.Port}");
+                var hosts = PostgresHosts.HostsAndPorts(b).Select(h => route(h.Host, h.Port)).Select(r => $"{r.Host}:{r.Port}");
                 b.Host = string.Join(",", hosts);
                 // Through the gateway a new connection is a tunnel plus the login's round trips over it: a few
                 // seconds from a slow line, more than the 5 s a primary/standby pair is given for a direct connect.
@@ -131,14 +120,6 @@ public static class DataSourceFactory
             default:
                 return cs;
         }
-    }
-
-    private static (string Host, int Port) SplitHostPort(string h, int fallbackPort)
-    {
-        if (h.StartsWith('[') && h.IndexOf("]:", StringComparison.Ordinal) is var e and > 0 && int.TryParse(h[(e + 2)..], out var p6)) return (h[1..e], p6);
-        if (h.StartsWith('[') && h.EndsWith(']')) return (h[1..^1], fallbackPort);
-        var i = h.LastIndexOf(':');
-        return i > 0 && h.IndexOf(':') == i && int.TryParse(h[(i + 1)..], out var p) ? (h[..i], p) : (h, fallbackPort);
     }
 
     /// <summary>Rewrites a connection string to sign in as the current Windows user (no stored password).</summary>
