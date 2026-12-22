@@ -224,6 +224,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         _integrations = null;
         await StartZabbixAsync();    // with no settings: clears the status, badges and dashboard tiles
         await StartOxidizedAsync();
+        StartNetBox();
 
         _store = null;
         _protector = null;
@@ -1354,6 +1355,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         foreach (var s in Sessions.ToList()) (s as IDisposable)?.Dispose();
         await StopZabbixAsync();
         StopOxidized();
+        StopNetBox();
         if (_chat is not null) await _chat.StopAsync();
         if (_store is not null) await _store.DisposeAsync();
     }

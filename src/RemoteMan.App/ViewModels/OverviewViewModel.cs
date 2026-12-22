@@ -97,6 +97,11 @@ public sealed partial class OverviewViewModel : SessionViewModel
     [ObservableProperty] private bool _isFavorite;
     [ObservableProperty] private bool _canConnect;
     [ObservableProperty] private bool _canBackups;
+    /// <summary>Open in NetBox shows (NetBox is set up and the entry can be connected to).</summary>
+    [ObservableProperty] private bool _showNetBox;
+    /// <summary>The entry was found in NetBox, so the button works.</summary>
+    [ObservableProperty] private bool _netBoxFound;
+    [ObservableProperty] private string _netBoxTip = "";
     [ObservableProperty] private string _description = "";
     [ObservableProperty] private string _detailsTitle = "Connection";
     [ObservableProperty] private string _connectionNote = "";

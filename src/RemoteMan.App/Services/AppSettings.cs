@@ -187,6 +187,54 @@ public sealed class ZabbixConfig
     public ZabbixMatchOptions MatchOptions => new() { ByAddress = MatchByAddress, ByName = MatchByName, IgnoreBracketSuffix = IgnoreBracketSuffix };
 }
 
+/// <summary>NetBox connection, stored in the data source for everyone on it. RemoteMan keeps NetBox up to date; links live on the entries.</summary>
+public sealed class NetBoxConfig
+{
+    public bool Enabled { get; set; }
+    /// <summary>NetBox's address, e.g. https://netbox.lab.local.</summary>
+    public string Url { get; set; } = "";
+    /// <summary>API token, encrypted with the data source's vault key.</summary>
+    public string? ProtectedToken { get; set; }
+    /// <summary>SSH entry to tunnel the API calls through; null = connect directly.</summary>
+    public Guid? JumpHostEntryId { get; set; }
+    public bool IgnoreCertificateErrors { get; set; } = true;
+    /// <summary>Where new devices and VMs go.</summary>
+    public long? SiteId { get; set; }
+    public string? SiteName { get; set; }
+    /// <summary>The NetBox cluster for the Proxmox VMs and containers.</summary>
+    public long? ClusterId { get; set; }
+    public string? ClusterName { get; set; }
+
+    // ---- Proxmox into NetBox ----
+    /// <summary>The Proxmox entry (console or web) whose host and login RemoteMan reads the cluster with; null = no Proxmox sync.</summary>
+    public Guid? ProxmoxEntryId { get; set; }
+    /// <summary>Sync every 15 minutes from whichever RemoteMan is open. The first runs are dry runs until someone presses Sync now.</summary>
+    public bool SyncEnabled { get; set; } = true;
+    public bool SyncInterfaces { get; set; } = true;
+    public bool SyncAddresses { get; set; } = true;
+    public bool SyncGuestAgent { get; set; } = true;
+    public bool SyncDisks { get; set; } = true;
+    public bool SyncHostInterfaces { get; set; } = true;
+    public bool SyncTags { get; set; } = true;
+    public bool SyncPrefixes { get; set; }
+    public bool SyncTemplates { get; set; }
+    public bool SyncNotes { get; set; }
+
+    public bool IsConfigured => Enabled && Url.Length > 0 && !string.IsNullOrEmpty(ProtectedToken);
+    public bool CanSyncProxmox => IsConfigured && ProxmoxEntryId is not null;
+
+    public RemoteMan.Core.Integrations.Proxmox.ProxmoxInventoryOptions InventoryOptions => new()
+    {
+        Interfaces = SyncInterfaces, GuestAgent = SyncGuestAgent, Disks = SyncDisks, HostInterfaces = SyncHostInterfaces,
+        IncludeTemplates = SyncTemplates, IncludeNotes = SyncNotes,
+    };
+
+    public RemoteMan.Core.Integrations.NetBox.NetBoxSyncOptions SyncOptions => new()
+    {
+        SiteId = SiteId ?? 0, ClusterId = ClusterId, Addresses = SyncAddresses, Prefixes = SyncPrefixes, Tags = SyncTags,
+    };
+}
+
 /// <summary>Oxidized connection (config backups of network gear), stored in the data source for everyone on it. Hand-made links live on the entries.</summary>
 public sealed class OxidizedConfig
 {

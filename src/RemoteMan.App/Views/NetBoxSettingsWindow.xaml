@@ -1,0 +1,109 @@
+<Window x:Class="RemoteMan.App.Views.NetBoxSettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="NetBox settings" Width="620" Height="760" MinWidth="500" MinHeight="460"
+        Style="{StaticResource RemoteManWindow}" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <Window.Resources>
+        <Style TargetType="TextBlock" x:Key="Label" BasedOn="{StaticResource MutedText}">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,4,10,4" />
+        </Style>
+        <Style TargetType="TextBlock" x:Key="Hint" BasedOn="{StaticResource MutedText}">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,0,0,6" />
+        </Style>
+    </Window.Resources>
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource Header}" BorderBrush="{StaticResource Border}" BorderThickness="0,1,0,0" Padding="10,8">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="SaveButton" Content="Save" MinWidth="76" IsDefault="True" Style="{StaticResource PrimaryButton}" Click="OnSave" />
+                <Button Content="Cancel" MinWidth="76" Margin="6,0,0,0" IsCancel="True" />
+            </StackPanel>
+        </Border>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Background="{StaticResource Panel}">
+            <StackPanel Margin="14,12">
+                <Border x:Name="SharedNoteBox" Background="{StaticResource Panel2}" BorderBrush="{StaticResource BorderSoft}" BorderThickness="1" CornerRadius="4"
+                        Padding="10,7" Margin="0,0,0,12" Visibility="Collapsed">
+                    <TextBlock x:Name="SharedNote" TextWrapping="Wrap" FontSize="11" Style="{StaticResource MutedText}" />
+                </Border>
+                <CheckBox x:Name="EnabledBox" Content="Use NetBox with this data source" FontWeight="SemiBold" Margin="0,0,0,10" />
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="130" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="NetBox URL" Style="{StaticResource Label}" />
+                    <TextBox x:Name="UrlBox" Grid.Column="1" Margin="0,2" FontFamily="{StaticResource MonoFont}" AutomationProperties.Name="NetBox URL"
+                             ToolTip="NetBox's address, e.g. https://netbox.lab.local" />
+                    <TextBlock Grid.Row="1" Text="API token" Style="{StaticResource Label}" />
+                    <PasswordBox x:Name="TokenBox" Grid.Row="1" Grid.Column="1" Margin="0,2" AutomationProperties.Name="API token" />
+                    <TextBlock x:Name="TokenHint" Grid.Row="2" Grid.Column="1" Style="{StaticResource Hint}"
+                               Text="Make one in NetBox under your profile, API tokens. It needs view, add and change rights, not delete. Saved in the data source, encrypted with its vault passphrase." />
+                    <TextBlock Grid.Row="3" Text="Connect through" Style="{StaticResource Label}" />
+                    <ComboBox x:Name="ViaBox" Grid.Row="3" Grid.Column="1" Margin="0,2" DisplayMemberPath="Name" AutomationProperties.Name="Connect through" />
+                    <TextBlock Grid.Row="4" Grid.Column="1" Style="{StaticResource Hint}"
+                               Text="With a jump host, RemoteMan tunnels the API calls through that SSH entry, so only the jump host has to reach NetBox." />
+                    <TextBlock Grid.Row="5" Text="Certificates" Style="{StaticResource Label}" />
+                    <CheckBox x:Name="IgnoreCertBox" Grid.Row="5" Grid.Column="1" Content="Ignore certificate errors (self-signed)" VerticalAlignment="Center" Margin="0,4" />
+                    <TextBlock Grid.Row="6" Text="Site" Style="{StaticResource Label}" />
+                    <ComboBox x:Name="SiteBox" Grid.Row="6" Grid.Column="1" Margin="0,2" DisplayMemberPath="Name" AutomationProperties.Name="Site"
+                              ToolTip="Where new devices and VMs go. Test the connection to fill this list." />
+                    <TextBlock Grid.Row="7" Text="Proxmox cluster" Style="{StaticResource Label}" />
+                    <ComboBox x:Name="ClusterBox" Grid.Row="7" Grid.Column="1" Margin="0,2" DisplayMemberPath="Name" AutomationProperties.Name="Proxmox cluster"
+                              ToolTip="The NetBox cluster for Proxmox VMs and containers. Test the connection to fill this list." />
+                </Grid>
+
+                <DockPanel Margin="0,12,0,0">
+                    <Button x:Name="TestButton" Content="Test connection" MinWidth="120" Click="OnTest" />
+                    <TextBlock x:Name="TestResult" Margin="10,0,0,0" FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap" Style="{StaticResource MutedText}" Text="Not tested yet" />
+                </DockPanel>
+                <DockPanel x:Name="FieldsPanel" Margin="0,10,0,0" Visibility="Collapsed">
+                    <Button x:Name="FieldsButton" DockPanel.Dock="Right" Content="Create fields" MinWidth="110" Margin="10,0,0,0" Click="OnCreateFields" />
+                    <TextBlock x:Name="FieldsText" FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap" Style="{StaticResource MutedText}" />
+                </DockPanel>
+
+                <TextBlock Text="Proxmox into NetBox" FontWeight="SemiBold" Margin="0,18,0,6" />
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="130" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+                    <TextBlock Text="Proxmox" Style="{StaticResource Label}" />
+                    <ComboBox x:Name="ProxmoxBox" Grid.Column="1" Margin="0,2" DisplayMemberPath="Name" AutomationProperties.Name="Proxmox entry" />
+                    <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource Hint}"
+                               Text="RemoteMan reads the whole cluster through this entry's host and login. A user with the PVEAuditor role is enough. An API token works too: user@pam!tokenid as the user name and its secret as the password." />
+                </Grid>
+                <CheckBox x:Name="SyncEnabledBox" Content="Sync automatically every 15 minutes" Margin="0,4,0,2" />
+                <TextBlock Style="{StaticResource Hint}" Margin="20,0,0,8"
+                           Text="Whichever RemoteMan is open does it, one at a time. Runs are dry runs until someone presses Sync now. RemoteMan never deletes anything in NetBox; things it isn't sure about get the remoteman-review tag." />
+                <TextBlock Text="What to write" Style="{StaticResource MutedText}" FontSize="11" Margin="0,0,0,4" />
+                <WrapPanel Margin="0,0,0,6">
+                    <WrapPanel.Resources>
+                        <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+                            <Setter Property="Width" Value="185" />
+                            <Setter Property="Margin" Value="0,2" />
+                        </Style>
+                    </WrapPanel.Resources>
+                    <CheckBox x:Name="SyncInterfacesBox" Content="VM interfaces" />
+                    <CheckBox x:Name="SyncAddressesBox" Content="IP and MAC addresses" />
+                    <CheckBox x:Name="SyncAgentBox" Content="Addresses from guest agent" />
+                    <CheckBox x:Name="SyncDisksBox" Content="Virtual disks" />
+                    <CheckBox x:Name="SyncHostPortsBox" Content="Proxmox host interfaces" />
+                    <CheckBox x:Name="SyncTagsBox" Content="Proxmox tags" />
+                    <CheckBox x:Name="SyncPrefixesBox" Content="Prefixes for new addresses" />
+                    <CheckBox x:Name="SyncTemplatesBox" Content="Templates" />
+                    <CheckBox x:Name="SyncNotesBox" Content="Notes" />
+                </WrapPanel>
+                <DockPanel Margin="0,4,0,0">
+                    <Button x:Name="PreviewButton" Content="Preview" MinWidth="90" Click="OnPreview"
+                            ToolTip="Read Proxmox and NetBox and list what a sync would change, without changing anything" />
+                    <Button x:Name="SyncNowButton" Content="Sync now" MinWidth="90" Margin="6,0,0,0" Click="OnSyncNow"
+                            ToolTip="Make the changes in NetBox now. From then on, the automatic sync writes too." />
+                    <TextBlock x:Name="SyncStatus" Margin="10,0,0,0" FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap" Style="{StaticResource MutedText}" />
+                </DockPanel>
+                <TextBox x:Name="SyncDetails" Margin="0,8,0,0" Height="170" IsReadOnly="True" TextWrapping="NoWrap" FontSize="11"
+                         FontFamily="{StaticResource MonoFont}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                         Visibility="Collapsed" AutomationProperties.Name="Sync details" />
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

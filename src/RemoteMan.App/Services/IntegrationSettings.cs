@@ -31,6 +31,9 @@ public sealed class IntegrationSettings
     public const string ZabbixKey = "integration.zabbix";
     public const string OxidizedKey = "integration.oxidized";
     public const string GiphyKey = "integration.giphy";
+    public const string NetBoxKey = "integration.netbox";
+    /// <summary>The Proxmox sync's lease and last result (who's syncing, what changed), shared so one RemoteMan writes at a time.</summary>
+    public const string NetBoxSyncKey = "netbox.sync";
 
     private static readonly JsonSerializerOptions Json = new() { Converters = { new JsonStringEnumConverter() } };
 
@@ -64,6 +67,15 @@ public sealed class IntegrationSettings
     public OxidizedFeedInfo? OxidizedFeedInfo { get; private set; }
     /// <summary>Sealed logins, saved names and kept devices for Oxidized's device list, as last read.</summary>
     public SharedSetting? OxidizedSyncRow { get; private set; }
+
+    public NetBoxConfig NetBox { get; private set; } = new();
+    /// <summary>The NetBox API token in plain text, or null when there is none (or it can't be decrypted here).</summary>
+    public string? NetBoxToken { get; private set; }
+    public IntegrationOrigin NetBoxOrigin { get; private set; }
+    public SharedSetting? NetBoxRow { get; private set; }
+    public string? NetBoxProblem { get; private set; }
+    /// <summary>The Proxmox sync's state as last read; see <see cref="NetBoxSyncState"/>.</summary>
+    public NetBoxSyncState? NetBoxSync { get; private set; }
 
     /// <summary>GIPHY for the chat GIF picker: the API key in plain text, or null when there is none.</summary>
     public string? GiphyApiKey { get; private set; }
@@ -137,6 +149,7 @@ public sealed class IntegrationSettings
 
         OxidizedFeedInfo = rows.FirstOrDefault(r => r.Name == OxidizedFeed.FeedKey) is { } feed ? Parse<OxidizedFeedInfo>(feed.Value) : null;
         OxidizedSyncRow = rows.FirstOrDefault(r => r.Name == OxidizedFeed.SyncKey);
+        NetBoxSync = rows.FirstOrDefault(r => r.Name == NetBoxSyncKey) is { } ns ? Parse<NetBoxSyncState>(ns.Value) : null;
         var z = rows.FirstOrDefault(r => r.Name == ZabbixKey);
         var o = rows.FirstOrDefault(r => r.Name == OxidizedKey);
         string? moved = null;
@@ -182,6 +195,18 @@ public sealed class IntegrationSettings
             GiphyRating = gc.Rating is "g" or "pg" or "pg-13" or "r" ? gc.Rating : "g";
         }
         else { GiphyApiKey = null; GiphyRating = "g"; }
+
+        // NetBox (only ever shared: there were no per-PC settings before)
+        var nr = NetBoxRow = rows.FirstOrDefault(r => r.Name == NetBoxKey);
+        NetBoxProblem = null;
+        if (nr is not null && Parse<NetBoxConfig>(nr.Value) is { } nc)
+        {
+            NetBox = nc;
+            NetBoxToken = Decrypt(nc.ProtectedToken, out var badNb);
+            if (badNb) NetBoxProblem = "The saved NetBox token can't be decrypted with this data source's vault passphrase.";
+            NetBoxOrigin = IntegrationOrigin.DataSource;
+        }
+        else { NetBox = new(); NetBoxToken = null; NetBoxOrigin = IntegrationOrigin.None; }
 
         // Zabbix
         ZabbixRow = z;
@@ -246,6 +271,20 @@ public sealed class IntegrationSettings
         await RefreshCacheAsync(ct);
     }
 
+    /// <summary>Saves NetBox settings for everyone. <paramref name="newToken"/> null keeps the saved token.</summary>
+    public async Task SaveNetBoxAsync(NetBoxConfig cfg, string? newToken, CancellationToken ct = default)
+    {
+        var token = newToken is { Length: > 0 } t ? t.Trim() : NetBoxToken;
+        var copy = Clone(cfg);
+        copy.ProtectedToken = string.IsNullOrEmpty(token) ? null : _protector.Protect(token);
+        NetBoxRow = await PutAsync(NetBoxKey, JsonSerializer.Serialize(copy, Json), ct);
+        NetBox = Parse<NetBoxConfig>(NetBoxRow.Value)!;
+        NetBoxToken = token;
+        NetBoxOrigin = IntegrationOrigin.DataSource;
+        NetBoxProblem = null;
+        await RefreshCacheAsync(ct);
+    }
+
     /// <summary>Saves the GIPHY key and rating for everyone. <paramref name="newKey"/> null keeps the saved key; "" removes it.</summary>
     public async Task SaveGiphyAsync(string? newKey, string rating, CancellationToken ct = default)
     {
@@ -267,8 +306,26 @@ public sealed class IntegrationSettings
         await RefreshCacheAsync(ct);
     }
 
+    /// <summary>The Proxmox sync's state straight from the data source (not the copy from the last reload); null when there's none.</summary>
+    public async Task<NetBoxSyncState?> ReadNetBoxSyncAsync(CancellationToken ct = default)
+    {
+        if (!_store.Source.SupportsSettings) return null;
+        var row = (await _store.Source.GetSettingsAsync(ct)).FirstOrDefault(r => r.Name == NetBoxSyncKey);
+        return NetBoxSync = row is null ? null : Parse<NetBoxSyncState>(row.Value);
+    }
+
+    public async Task SaveNetBoxSyncAsync(NetBoxSyncState state, CancellationToken ct = default)
+    {
+        await PutAsync(NetBoxSyncKey, JsonSerializer.Serialize(state, Json), ct);
+        NetBoxSync = state;
+    }
+
+    /// <summary>Whether this login can write the shared sync state (and so take part in the automatic sync).</summary>
+    public bool CanShareSync => _store.IsOnline && _store.Source.SupportsSettings && _store.Source.CanChangeSettings;
+
     /// <summary>Changes whenever the Zabbix settings in use change (to restart polling only when needed).</summary>
     public string ZabbixStamp => JsonSerializer.Serialize(Zabbix, Json) + "\n" + ZabbixToken;
+    public string NetBoxStamp => JsonSerializer.Serialize(NetBox, Json) + "\n" + NetBoxToken;
     public string OxidizedStamp => JsonSerializer.Serialize(Oxidized, Json) + "\n" + OxidizedPassword;
 
     private async Task<SharedSetting> PutAsync(string key, string value, CancellationToken ct)
