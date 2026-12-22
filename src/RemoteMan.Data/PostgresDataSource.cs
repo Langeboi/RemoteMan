@@ -48,12 +48,12 @@ public sealed class PostgresDataSource : SqlDataSource
     /// Why the source is on the standby, for the status bar: the primary doesn't answer (it is down, or a failover is
     /// under way), or the source only knows the standby.
     /// </summary>
-    public string StandbyNote => HostEntries(new NpgsqlConnectionStringBuilder(_effective)).Count > 1
+    public string StandbyNote => PostgresHosts.Entries(new NpgsqlConnectionStringBuilder(_effective)).Count > 1
         ? "primary not answering: read-only on the standby until it is back or the standby takes over"
         : "standby copy, read-only: add the primary server to the data source to make changes";
 
     protected override string ReadOnlyMessage => OnStandby
-        ? HostEntries(new NpgsqlConnectionStringBuilder(_effective)).Count > 1
+        ? PostgresHosts.Entries(new NpgsqlConnectionStringBuilder(_effective)).Count > 1
             ? "The primary database server doesn't answer right now, so RemoteMan is on the standby copy, which can only be read. " +
               "Saving works again as soon as the primary is back or the standby has taken over (with automatic failover, within a minute)."
             : $"{new NpgsqlConnectionStringBuilder(_effective).Host} is the standby copy of the database, which can only be read. " +
@@ -129,8 +129,8 @@ public sealed class PostgresDataSource : SqlDataSource
     {
         NpgsqlConnectionStringBuilder b;
         try { b = new NpgsqlConnectionStringBuilder(_effective); } catch (ArgumentException) { return; }
-        var hosts = HostEntries(b);
-        if (hosts.Count == 0 || hosts.Any(h => h.StartsWith('/'))) return;   // Unix sockets: nothing to choose
+        var hosts = PostgresHosts.Entries(b);
+        if (hosts.Count == 0 || hosts.Any(PostgresHosts.IsSocket)) return;   // Unix sockets: nothing to choose
         // Direct: a server on the LAN answers in milliseconds, so a few seconds is plenty. Through a gateway
         // forwarder (127.0.0.1) the connection is a tunnel first, which gets the source's own, longer timeout.
         var timeout = ViaGateway ? Math.Max(b.Timeout, 5) : Math.Clamp(b.Timeout, 2, 4);
@@ -145,9 +145,9 @@ public sealed class PostgresDataSource : SqlDataSource
         {
             foreach (var st in states)
             {
-                if (st.PeerHost is not { Length: > 0 } ph || ph.StartsWith('/')) continue;
-                var entry = Entry(ph, st.PeerPort > 0 ? st.PeerPort : b.Port);
-                if (!Contains(hosts, entry) && !Contains(learned, entry)) learned.Add(entry);
+                if (st.PeerHost is not { Length: > 0 } ph || PostgresHosts.IsSocket(ph)) continue;
+                var entry = PostgresHosts.Entry(ph, st.PeerPort > 0 ? st.PeerPort : b.Port);
+                if (!PostgresHosts.Contains(hosts, entry) && !PostgresHosts.Contains(learned, entry)) learned.Add(entry);
             }
         }
         var primary = PickPrimary(states, hosts);
@@ -227,16 +227,6 @@ public sealed class PostgresDataSource : SqlDataSource
         catch (Exception) { return null; }
     }
 
-    /// <summary>The servers of a connection string as "host:port", in order.</summary>
-    public static List<string> HostEntries(NpgsqlConnectionStringBuilder b) =>
-        (b.Host ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(h => h.StartsWith('/') ? h : HasPort(h) ? h : Entry(h, b.Port)).ToList();
-
-    private static bool HasPort(string h) => h.Contains(':') && !h.StartsWith('[') && h.Count(ch => ch == ':') == 1 || h.Contains("]:");
-    private static string Entry(string host, int port) => host.Contains(':') && !host.StartsWith('[') ? $"[{host}]:{port}" : $"{host}:{port}";
-    private static bool Contains(IEnumerable<string> list, string entry) =>
-        list.Any(h => string.Equals(h, entry, StringComparison.OrdinalIgnoreCase));
-
     private static async Task<bool> InRecoveryAsync(NpgsqlConnection c, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand("SELECT pg_is_in_recovery()", c);
@@ -263,13 +253,12 @@ public sealed class PostgresDataSource : SqlDataSource
     public static string? WithPrimary(string cs, string host, int port)
     {
         var b = new NpgsqlConnectionStringBuilder(cs);
-        var hosts = (b.Host ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
-        if (hosts.Count == 0 || host.StartsWith('/')) return null;
-        var entry = host.Contains(':') ? $"[{host}]:{port}" : $"{host}:{port}";
-        if (hosts.Any(h => string.Equals(h, entry, StringComparison.OrdinalIgnoreCase)
-                           || string.Equals(h, host, StringComparison.OrdinalIgnoreCase) && b.Port == port)) return null;
+        var hosts = PostgresHosts.Entries(b);
+        if (hosts.Count == 0 || PostgresHosts.IsSocket(host)) return null;
+        var entry = PostgresHosts.Entry(host, port);
+        if (PostgresHosts.Contains(hosts, entry)) return null;
         // Keep the configured server(s) first with their own port, so this still works when it is promoted later.
-        b.Host = string.Join(",", hosts.Select(h => h.Contains(':') && !h.StartsWith('[') && h.Count(ch => ch == ':') == 1 || h.Contains("]:") ? h : $"{h}:{b.Port}").Append(entry));
+        b.Host = string.Join(",", hosts.Append(entry));
         b.TargetSessionAttributes = "primary";
         if (!cs.Contains("Timeout", StringComparison.OrdinalIgnoreCase)) b.Timeout = 5;
         return b.ConnectionString;
