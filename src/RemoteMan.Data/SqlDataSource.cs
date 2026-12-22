@@ -20,13 +20,6 @@ namespace RemoteMan.Data;
 public abstract partial class SqlDataSource : IDataSource
 {
     protected readonly string ConnectionString;
-    private readonly int _pollMs;
-    private CancellationTokenSource? _feedCts;
-    private Task? _feedTask;
-    private long _seenRevision = -1;
-    private long _seenPresenceStamp = -1;
-    private long _seenChatSeq = -1;
-    private long _seenSharesStamp = -1;
 
     protected SqlDataSource(string connectionString, int pollMs)
     {
@@ -36,7 +29,6 @@ public abstract partial class SqlDataSource : IDataSource
 
     public abstract string DisplayName { get; }
     public abstract DataSourceKind Kind { get; }
-    public virtual bool SupportsPresence => true;
 
     public event EventHandler<ChangeSignal>? Changed;
     protected void RaiseChanged(ChangeSignal s) => Changed?.Invoke(this, s);
@@ -67,32 +59,12 @@ public abstract partial class SqlDataSource : IDataSource
     protected abstract string NextCounterSql(int id);
     protected string NextRevisionSql => NextCounterSql(1);
     protected virtual string? AfterEntryWriteSql => null;
-    protected virtual string? AfterPresenceWriteSql => null;
-    /// <summary>Statement run after an invite changes (PostgreSQL: NOTIFY so the invitee sees it at once).</summary>
-    protected virtual string? AfterShareWriteSql => null;
-    /// <summary>Creates <c>remoteman_shares</c> (shared-session invites) if it isn't there; null where sharing isn't offered.</summary>
-    protected virtual string? ShareTableSql => null;
 
     protected async Task<DbConnection> OpenAsync(CancellationToken ct)
     {
         var c = CreateConnection();
         await c.OpenAsync(ct);
         return c;
-    }
-
-    protected static DbCommand Cmd(DbConnection c, string sql, DbTransaction? tx = null, params (string, object?)[] args)
-    {
-        var cmd = c.CreateCommand();
-        cmd.CommandText = sql;
-        cmd.Transaction = tx;
-        foreach (var (name, value) in args)
-        {
-            var p = cmd.CreateParameter();
-            p.ParameterName = name;
-            p.Value = value ?? DBNull.Value;
-            cmd.Parameters.Add(p);
-        }
-        return cmd;
     }
 
     /// <summary>Query returning the login name of the current connection; null when the source has no logins.</summary>
@@ -130,32 +102,6 @@ public abstract partial class SqlDataSource : IDataSource
     /// </summary>
     protected virtual Task<bool> TryBecomeWritableAsync(CancellationToken ct) => Task.FromResult(false);
 
-    /// <summary>The server's clock as Unix milliseconds (null = use this PC's clock).</summary>
-    protected virtual string? ServerNowSql => null;
-
-    private long _clockSkewMs;
-
-    /// <summary>
-    /// The server's clock minus this PC's, so presence is judged on one clock: a PC whose clock is half a minute
-    /// off would otherwise see everyone (or be seen) as offline, since a heartbeat counts for 30 seconds.
-    /// </summary>
-    public TimeSpan ClockSkew => TimeSpan.FromMilliseconds(Interlocked.Read(ref _clockSkewMs));
-
-    private async Task MeasureClockAsync(DbConnection c, CancellationToken ct)
-    {
-        if (ServerNowSql is not { } sql) return;
-        try
-        {
-            var before = DateTimeOffset.UtcNow;
-            await using var cmd = Cmd(c, sql);
-            var server = Convert.ToInt64(await cmd.ExecuteScalarAsync(ct));
-            var after = DateTimeOffset.UtcNow;
-            var local = (before + (after - before) / 2).ToUnixTimeMilliseconds();
-            Interlocked.Exchange(ref _clockSkewMs, server - local);
-        }
-        catch (DbException) { }
-    }
-
     public virtual async Task InitializeAsync(CancellationToken ct = default)
     {
         await using var c = await OpenAsync(ct);
@@ -165,107 +111,21 @@ public abstract partial class SqlDataSource : IDataSource
         var denied = false;
         foreach (var sql in SchemaStatements)
         {
-            try { await using var cmd = Cmd(c, sql); await cmd.ExecuteNonQueryAsync(ct); }
+            try { await ExecAsync(c, sql, ct); }
             catch (DbException ex) when (IsPermissionDenied(ex)) { denied = true; }
         }
         foreach (var (sql, ignore) in MigrationStatements)
         {
-            try { await using var cmd = Cmd(c, sql); await cmd.ExecuteNonQueryAsync(ct); }
+            try { await ExecAsync(c, sql, ct); }
             catch (DbException ex) when (ignore || IsPermissionDenied(ex)) { denied |= !ignore; }
         }
-        if (ShareTableSql is { } shares)
-        {
-            try { await using var cmd = Cmd(c, shares); await cmd.ExecuteNonQueryAsync(ct); SharesReady = true; }
-            catch (DbException) { SharesReady = await SharesTableExistsAsync(c, ct); }
-        }
-        if (denied)
-        {
-            await using var probe = Cmd(c, "SELECT COUNT(*) FROM remoteman_meta");
-            await probe.ExecuteScalarAsync(ct);   // throws if the tables aren't there (or can't be read)
-        }
+        if (ShareTableSql is { } shares) SharesReady = await EnsureTableAsync(c, "remoteman_shares", shares, ct);
+        // Throws if the tables aren't there (or can't be read).
+        if (denied) await ScalarAsync(c, "SELECT COUNT(*) FROM remoteman_meta", ct);
         IsReadOnly = denied;
-        if (CurrentUserSql is { } who)
-        {
-            await using var cmd = Cmd(c, who);
-            DatabaseUser = (await cmd.ExecuteScalarAsync(ct))?.ToString();
-        }
+        if (CurrentUserSql is { } who) DatabaseUser = (await ScalarAsync(c, who, ct))?.ToString();
         await InitializeSettingsAsync(c, ct);
         await InitializeChatFilesAsync(c, ct);
-    }
-
-    // ---------------- shared-session invites ----------------
-
-    /// <summary>The invites table exists (created here, or by someone with more rights).</summary>
-    protected bool SharesReady { get; private set; }
-    public virtual bool SupportsSharing => ShareTableSql is not null && SharesReady;
-
-    private static async Task<bool> SharesTableExistsAsync(DbConnection c, CancellationToken ct)
-    {
-        try { await using var probe = Cmd(c, "SELECT COUNT(*) FROM remoteman_shares WHERE 1 = 0"); await probe.ExecuteScalarAsync(ct); return true; }
-        catch (DbException) { return false; }
-    }
-
-    public async Task PutShareInviteAsync(RemoteMan.Core.Sharing.ShareInvite i, CancellationToken ct = default)
-    {
-        await using var c = await OpenAsync(ct);
-        await using var tx = await c.BeginTransactionAsync(ct);
-        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        // Old invites are only clutter: anything that expired an hour ago goes.
-        await using (var clean = Cmd(c, "DELETE FROM remoteman_shares WHERE expires_at < @old", tx, ("@old", now - 3_600_000)))
-            await clean.ExecuteNonQueryAsync(ct);
-        var args = new (string, object?)[]
-        {
-            ("@id", i.Id.ToString()), ("@invitee", i.Invitee), ("@host", i.HostUser), ("@state", (int)i.State),
-            ("@at", now), ("@exp", i.ExpiresAt.ToUnixTimeMilliseconds()), ("@payload", i.ToPayload()),
-        };
-        int n;
-        await using (var upd = Cmd(c, "UPDATE remoteman_shares SET invitee=@invitee, host_user=@host, state=@state, updated_at=@at, expires_at=@exp, payload=@payload WHERE id=@id", tx, args))
-            n = await upd.ExecuteNonQueryAsync(ct);
-        if (n == 0)
-        {
-            await using var ins = Cmd(c, "INSERT INTO remoteman_shares (id, invitee, host_user, state, updated_at, expires_at, payload) VALUES (@id, @invitee, @host, @state, @at, @exp, @payload)", tx, args);
-            await ins.ExecuteNonQueryAsync(ct);
-        }
-        await NotifySharesAsync(c, tx, ct);
-        await tx.CommitAsync(ct);
-    }
-
-    public async Task SetShareInviteStateAsync(Guid inviteId, RemoteMan.Core.Sharing.ShareInviteState state, CancellationToken ct = default)
-    {
-        await using var c = await OpenAsync(ct);
-        await using var tx = await c.BeginTransactionAsync(ct);
-        await using (var upd = Cmd(c, "UPDATE remoteman_shares SET state=@state, updated_at=@at WHERE id=@id", tx,
-                         ("@state", (int)state), ("@at", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), ("@id", inviteId.ToString())))
-            await upd.ExecuteNonQueryAsync(ct);
-        await NotifySharesAsync(c, tx, ct);
-        await tx.CommitAsync(ct);
-    }
-
-    private async Task NotifySharesAsync(DbConnection c, DbTransaction tx, CancellationToken ct)
-    {
-        if (AfterShareWriteSql is not { } notify) return;
-        await using var nc = Cmd(c, notify, tx);
-        await nc.ExecuteNonQueryAsync(ct);
-    }
-
-    public async Task<IReadOnlyList<RemoteMan.Core.Sharing.ShareInvite>> GetShareInvitesAsync(CancellationToken ct = default)
-    {
-        if (!SupportsSharing) return [];
-        await using var c = await OpenAsync(ct);
-        await using var cmd = Cmd(c, "SELECT id, invitee, host_user, state, expires_at, payload FROM remoteman_shares WHERE expires_at > @now", null,
-            ("@now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
-        var list = new List<RemoteMan.Core.Sharing.ShareInvite>();
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct))
-        {
-            try
-            {
-                list.Add(RemoteMan.Core.Sharing.ShareInvite.FromRow(Guid.Parse(r.GetString(0)), r.GetString(1), r.GetString(2),
-                    Convert.ToInt32(r.GetValue(3)), Convert.ToInt64(r.GetValue(4)), r.IsDBNull(5) ? null : r.GetString(5)));
-            }
-            catch (System.Text.Json.JsonException) { }
-        }
-        return list;
     }
 
     private const string SelectColumns = "id, parent_id, kind, name, payload, revision, updated_at, updated_by, deleted, created_at, created_by";
@@ -273,40 +133,33 @@ public abstract partial class SqlDataSource : IDataSource
     public async Task<IReadOnlyList<Entry>> LoadAllAsync(CancellationToken ct = default)
     {
         await using var c = await OpenAsync(ct);
-        await using var cmd = Cmd(c, $"SELECT {SelectColumns} FROM remoteman_entries WHERE deleted = 0");
-        return await ReadEntries(cmd, ct);
+        return await QueryAsync(c, $"SELECT {SelectColumns} FROM remoteman_entries WHERE deleted = 0", ReadEntry, ct);
     }
 
     public async Task<IReadOnlyList<Entry>> GetChangesAsync(long sinceRevision, CancellationToken ct = default)
     {
         await using var c = await OpenAsync(ct);
-        await using var cmd = Cmd(c, $"SELECT {SelectColumns} FROM remoteman_entries WHERE revision > @rev ORDER BY revision", null, ("@rev", sinceRevision));
-        return await ReadEntries(cmd, ct);
+        return await QueryAsync(c, $"SELECT {SelectColumns} FROM remoteman_entries WHERE revision > @rev ORDER BY revision", ReadEntry, ct, ("@rev", sinceRevision));
     }
 
-    private static async Task<IReadOnlyList<Entry>> ReadEntries(DbCommand cmd, CancellationToken ct)
+    /// <summary>One row of <see cref="SelectColumns"/>.</summary>
+    private static Entry ReadEntry(DbDataReader r)
     {
-        var list = new List<Entry>();
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct))
+        var e = new Entry
         {
-            var e = new Entry
-            {
-                Id = Guid.Parse(r.GetString(0)),
-                ParentId = r.IsDBNull(1) ? null : Guid.Parse(r.GetString(1)),
-                Kind = (EntryKind)Convert.ToInt32(r.GetValue(2)),
-                Name = r.GetString(3),
-                Revision = Convert.ToInt64(r.GetValue(5)),
-                UpdatedAt = DateTimeOffset.FromUnixTimeMilliseconds(Convert.ToInt64(r.GetValue(6))),
-                UpdatedBy = r.IsDBNull(7) ? null : r.GetString(7),
-                Deleted = Convert.ToInt32(r.GetValue(8)) != 0,
-                CreatedAt = r.IsDBNull(9) ? null : DateTimeOffset.FromUnixTimeMilliseconds(Convert.ToInt64(r.GetValue(9))),
-                CreatedBy = r.IsDBNull(10) ? null : r.GetString(10),
-            };
-            EntryJson.ApplyPayload(e, r.IsDBNull(4) ? null : r.GetString(4));
-            list.Add(e);
-        }
-        return list;
+            Id = r.Id(0),
+            ParentId = r.IsDBNull(1) ? null : r.Id(1),
+            Kind = (EntryKind)r.Int(2),
+            Name = r.GetString(3),
+            Revision = r.Long(5),
+            UpdatedAt = r.Time(6),
+            UpdatedBy = r.TextOrNull(7),
+            Deleted = r.Flag(8),
+            CreatedAt = r.IsDBNull(9) ? null : r.Time(9),
+            CreatedBy = r.TextOrNull(10),
+        };
+        EntryJson.ApplyPayload(e, r.TextOrNull(4));
+        return e;
     }
 
     public async Task<Entry> SaveAsync(Entry entry, string user, long? expectedRevision = null, CancellationToken ct = default)
@@ -345,45 +198,30 @@ public abstract partial class SqlDataSource : IDataSource
         await using var c = await OpenAsync(ct);
         await using var tx = await c.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
 
-        long rev;
-        await using (var next = Cmd(c, NextRevisionSql, tx))
-            rev = Convert.ToInt64(await next.ExecuteScalarAsync(ct));
+        var rev = await LongAsync(c, NextRevisionSql, ct, tx);
 
-        if (expectedRevision is { } exp)
-        {
-            await using var check = Cmd(c, "SELECT revision FROM remoteman_entries WHERE id = @id", tx, ("@id", entry.Id.ToString()));
-            var current = await check.ExecuteScalarAsync(ct);
-            if (current is not null and not DBNull && Convert.ToInt64(current) != exp)
-                throw new ConcurrencyException(entry.Id, exp, Convert.ToInt64(current));
-        }
+        if (expectedRevision is { } expected
+            && await ScalarAsync(c, "SELECT revision FROM remoteman_entries WHERE id = @id", ct, tx, ("@id", entry.Id.ToString())) is { } current
+            && Convert.ToInt64(current) is var actual && actual != expected)
+            throw new ConcurrencyException(entry.Id, expected, actual);
 
         var now = DateTimeOffset.UtcNow;
-        var args = new (string, object?)[]
-        {
-            ("@id", entry.Id.ToString()), ("@parent", entry.ParentId?.ToString()), ("@kind", (int)entry.Kind),
-            ("@name", entry.Name), ("@payload", EntryJson.ToPayload(entry)), ("@rev", rev),
-            ("@at", now.ToUnixTimeMilliseconds()), ("@by", user), ("@del", entry.Deleted ? 1 : 0),
-        };
-        int n;
-        await using (var upd = Cmd(c, "UPDATE remoteman_entries SET parent_id=@parent, kind=@kind, name=@name, payload=@payload, revision=@rev, updated_at=@at, updated_by=@by, deleted=@del WHERE id=@id", tx, args))
-            n = await upd.ExecuteNonQueryAsync(ct);
-        if (n == 0)
-        {
-            await using var ins = Cmd(c, "INSERT INTO remoteman_entries (id, parent_id, kind, name, payload, revision, updated_at, updated_by, deleted, created_at, created_by) VALUES (@id, @parent, @kind, @name, @payload, @rev, @at, @by, @del, @at, @by)", tx, args);
-            await ins.ExecuteNonQueryAsync(ct);
-        }
-        if (AfterEntryWriteSql is { } notify)
-        {
-            await using var nc = Cmd(c, notify, tx, ("@rev", rev));
-            await nc.ExecuteNonQueryAsync(ct);
-        }
+        var isNew = await UpsertAsync(c, tx,
+            "UPDATE remoteman_entries SET parent_id=@parent, kind=@kind, name=@name, payload=@payload, revision=@rev, updated_at=@at, updated_by=@by, deleted=@del WHERE id=@id",
+            "INSERT INTO remoteman_entries (id, parent_id, kind, name, payload, revision, updated_at, updated_by, deleted, created_at, created_by) VALUES (@id, @parent, @kind, @name, @payload, @rev, @at, @by, @del, @at, @by)",
+            [
+                ("@id", entry.Id.ToString()), ("@parent", entry.ParentId?.ToString()), ("@kind", (int)entry.Kind),
+                ("@name", entry.Name), ("@payload", EntryJson.ToPayload(entry)), ("@rev", rev),
+                ("@at", now.ToUnixTimeMilliseconds()), ("@by", user), ("@del", entry.Deleted ? 1 : 0),
+            ], ct);
+        if (AfterEntryWriteSql is { } notify) await ExecAsync(c, notify, ct, tx, ("@rev", rev));
         await tx.CommitAsync(ct);
 
-        var saved = RemoteMan.Core.Storage.EntryStore.Clone(entry);
+        var saved = EntryStore.Clone(entry);
         saved.Revision = rev;
         saved.UpdatedAt = DateTimeOffset.FromUnixTimeMilliseconds(now.ToUnixTimeMilliseconds());
         saved.UpdatedBy = user;
-        if (n == 0) { saved.CreatedAt = saved.UpdatedAt; saved.CreatedBy = user; }
+        if (isNew) { saved.CreatedAt = saved.UpdatedAt; saved.CreatedBy = user; }
         return saved;
     }
 
@@ -405,143 +243,5 @@ public abstract partial class SqlDataSource : IDataSource
             e.Deleted = true;
             await SaveAsync(e, user, null, ct);
         }
-    }
-
-    public async Task HeartbeatPresenceAsync(Presence p, CancellationToken ct = default)
-    {
-        // A login that may not write presence just doesn't show up as connected.
-        try { await HeartbeatCoreAsync(p, ct); }
-        catch (DbException ex) when (IsPermissionDenied(ex)) { }
-    }
-
-    private async Task HeartbeatCoreAsync(Presence p, CancellationToken ct)
-    {
-        await using var c = await OpenAsync(ct);
-        await using var tx = await c.BeginTransactionAsync(ct);
-        var args = new (string, object?)[]
-        {
-            ("@user", p.User), ("@machine", p.Machine), ("@entry", p.EntryId.ToString()),
-            ("@state", (int)p.State), ("@seen", (p.LastSeen + ClockSkew).ToUnixTimeMilliseconds()),
-        };
-        // Update first; insert if missing (portable across all four dialects).
-        int n;
-        await using (var upd = Cmd(c, "UPDATE remoteman_presence SET entry_id=@entry, state=@state, last_seen=@seen WHERE user_name=@user AND machine=@machine", tx, args))
-            n = await upd.ExecuteNonQueryAsync(ct);
-        if (n == 0)
-        {
-            await using var ins = Cmd(c, "INSERT INTO remoteman_presence (user_name, machine, entry_id, state, last_seen) VALUES (@user, @machine, @entry, @state, @seen)", tx, args);
-            await ins.ExecuteNonQueryAsync(ct);
-        }
-        if (AfterPresenceWriteSql is { } notify)
-        {
-            await using var nc = Cmd(c, notify, tx);
-            await nc.ExecuteNonQueryAsync(ct);
-        }
-        await tx.CommitAsync(ct);
-    }
-
-    public async Task ClearPresenceAsync(string user, string machine, CancellationToken ct = default)
-    {
-        await using var c = await OpenAsync(ct);
-        await using var cmd = Cmd(c, "DELETE FROM remoteman_presence WHERE user_name=@user AND machine=@machine", null, ("@user", user), ("@machine", machine));
-        try { await cmd.ExecuteNonQueryAsync(ct); }
-        catch (DbException ex) when (IsPermissionDenied(ex)) { }
-    }
-
-    public async Task<IReadOnlyList<Presence>> GetPresenceAsync(CancellationToken ct = default)
-    {
-        var skew = ClockSkew;
-        var cutoff = (DateTimeOffset.UtcNow + skew - Presence.Ttl).ToUnixTimeMilliseconds();
-        await using var c = await OpenAsync(ct);
-        await using var cmd = Cmd(c, "SELECT user_name, machine, entry_id, state, last_seen FROM remoteman_presence WHERE last_seen > @cutoff", null, ("@cutoff", cutoff));
-        var list = new List<Presence>();
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct))
-            list.Add(new Presence(r.GetString(0), r.GetString(1), Guid.Parse(r.GetString(2)),
-                (PresenceState)Convert.ToInt32(r.GetValue(3)), DateTimeOffset.FromUnixTimeMilliseconds(Convert.ToInt64(r.GetValue(4))) - skew));
-        return list;
-    }
-
-    public virtual Task StartChangeFeedAsync(CancellationToken ct = default)
-    {
-        _feedCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        _feedTask = Task.Run(() => PollLoopAsync(_pollMs, _feedCts.Token));
-        return Task.CompletedTask;
-    }
-
-    /// <summary>Reads the counter row and the newest presence stamp; raises Changed when either moved.</summary>
-    protected async Task PollLoopAsync(int intervalMs, CancellationToken ct)
-    {
-        var failures = 0;
-        while (!ct.IsCancellationRequested)
-        {
-            try
-            {
-                await using var c = await OpenAsync(ct);
-                while (!ct.IsCancellationRequested)
-                {
-                    await using (var cmd = Cmd(c, "SELECT rev FROM remoteman_meta WHERE id = 1"))
-                    {
-                        var rev = Convert.ToInt64(await cmd.ExecuteScalarAsync(ct));
-                        if (rev != Interlocked.Exchange(ref _seenRevision, rev)) RaiseChanged(new ChangeSignal(ChangeSignalKind.Entries, rev));
-                    }
-                    if (SupportsChat)
-                    {
-                        try
-                        {
-                            await using var cmd = Cmd(c, "SELECT rev FROM remoteman_meta WHERE id = 2");
-                            if (await cmd.ExecuteScalarAsync(ct) is { } v and not DBNull)
-                            {
-                                var seq = Convert.ToInt64(v);
-                                if (seq != Interlocked.Exchange(ref _seenChatSeq, seq)) RaiseChanged(new ChangeSignal(ChangeSignalKind.Chat, seq));
-                            }
-                        }
-                        catch (DbException) { /* a database without chat tables yet: entries still sync */ }
-                    }
-                    await using (var cmd = Cmd(c, "SELECT COALESCE(MAX(last_seen), 0) + COUNT(*) FROM remoteman_presence"))
-                    {
-                        var stamp = Convert.ToInt64(await cmd.ExecuteScalarAsync(ct));
-                        if (stamp != Interlocked.Exchange(ref _seenPresenceStamp, stamp)) RaiseChanged(new ChangeSignal(ChangeSignalKind.Presence));
-                    }
-                    if (SupportsSharing)
-                    {
-                        try
-                        {
-                            await using var cmd = Cmd(c, "SELECT COALESCE(MAX(updated_at), 0) + COUNT(*) FROM remoteman_shares");
-                            var stamp = Convert.ToInt64(await cmd.ExecuteScalarAsync(ct));
-                            if (stamp != Interlocked.Exchange(ref _seenSharesStamp, stamp)) RaiseChanged(new ChangeSignal(ChangeSignalKind.Shares));
-                        }
-                        catch (DbException) { }
-                    }
-                    await PollSettingsAsync(c, ct);
-                    failures = 0;
-                    SetConnected(true);
-                    await Task.Delay(intervalMs, ct);
-                }
-            }
-            catch (OperationCanceledException) { return; }
-            catch (Exception) when (++failures == 1 && !ct.IsCancellationRequested)
-            {
-                // One dropped connection (a hiccup on the line or the gateway) isn't an outage: retry at once on a
-                // fresh connection (on the new primary, when the server went away in a failover), and only show
-                // offline when that fails too.
-                try { await RecoverAsync(ct); await Task.Delay(200, ct); } catch (OperationCanceledException) { return; } catch (Exception) { }
-            }
-            catch (Exception)
-            {
-                SetConnected(false);
-                // Server unreachable: back off, and look again for a server that answers (a standby that took over).
-                try { await Task.Delay(Math.Min(intervalMs, 3000), ct); await RecoverAsync(ct); }
-                catch (OperationCanceledException) { return; }
-                catch (Exception) { }
-            }
-        }
-    }
-
-    public virtual async ValueTask DisposeAsync()
-    {
-        _feedCts?.Cancel();
-        if (_feedTask is not null) { try { await _feedTask; } catch { } }
-        _feedCts?.Dispose();
     }
 }

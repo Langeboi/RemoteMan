@@ -21,13 +21,7 @@ public abstract partial class SqlDataSource : IChatSource
 
     private async Task InitializeChatFilesAsync(DbConnection c, CancellationToken ct)
     {
-        if (ChatFilesTableSql is not { } sql) return;
-        try { await using var cmd = Cmd(c, sql); await cmd.ExecuteNonQueryAsync(ct); ChatFilesReady = true; }
-        catch (DbException)
-        {
-            try { await using var probe = Cmd(c, "SELECT COUNT(*) FROM remoteman_chat_files WHERE 1 = 0"); await probe.ExecuteScalarAsync(ct); ChatFilesReady = true; }
-            catch (DbException) { ChatFilesReady = false; }
-        }
+        if (ChatFilesTableSql is { } sql) ChatFilesReady = await EnsureTableAsync(c, "remoteman_chat_files", sql, ct);
     }
 
     public async Task PostChatFileAsync(StoredChatFile f, CancellationToken ct = default)
@@ -36,10 +30,9 @@ public abstract partial class SqlDataSource : IChatSource
         try
         {
             await using var c = await OpenAsync(ct);
-            await using var ins = Cmd(c, "INSERT INTO remoteman_chat_files (id, room_id, sender, sent_at, size, data) VALUES (@id, @room, @sender, @at, @size, @data)", null,
+            await ExecAsync(c, "INSERT INTO remoteman_chat_files (id, room_id, sender, sent_at, size, data) VALUES (@id, @room, @sender, @at, @size, @data)", ct, null,
                 ("@id", f.Id.ToString()), ("@room", f.RoomId.ToString()), ("@sender", f.Sender), ("@at", f.SentAt.ToUnixTimeMilliseconds()),
                 ("@size", (long)f.Blob.Length), ("@data", f.Blob));
-            await ins.ExecuteNonQueryAsync(ct);
         }
         catch (DbException ex) when (IsPermissionDenied(ex))
         {
@@ -51,11 +44,11 @@ public abstract partial class SqlDataSource : IChatSource
     {
         if (!SupportsChatFiles) return null;
         await using var c = await OpenAsync(ct);
-        await using var cmd = Cmd(c, "SELECT room_id, sender, sent_at, data FROM remoteman_chat_files WHERE id = @id", null, ("@id", id.ToString()));
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        if (!await r.ReadAsync(ct)) return null;
-        return new StoredChatFile(id, Guid.Parse(r.GetString(0)), r.GetString(1), DateTimeOffset.FromUnixTimeMilliseconds(Convert.ToInt64(r.GetValue(2))), (byte[])r.GetValue(3));
+        var rows = await QueryAsync(c, "SELECT room_id, sender, sent_at, data FROM remoteman_chat_files WHERE id = @id",
+            r => new StoredChatFile(id, r.Id(0), r.GetString(1), r.Time(2), (byte[])r.GetValue(3)), ct, ("@id", id.ToString()));
+        return rows.FirstOrDefault();
     }
+
     protected virtual string? AfterChatWriteSql => null;
 
     private static string Members(IReadOnlyList<string> m) => string.Join("\n", m);
@@ -65,33 +58,21 @@ public abstract partial class SqlDataSource : IChatSource
     public async Task<IReadOnlyList<ChatRoom>> GetChatRoomsAsync(CancellationToken ct = default)
     {
         await using var c = await OpenAsync(ct);
-        await using var cmd = Cmd(c, "SELECT id, kind, name, members, created_by, updated_at, deleted FROM remoteman_chat_rooms");
-        var list = new List<ChatRoom>();
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct))
-            list.Add(new ChatRoom(Guid.Parse(r.GetString(0)), (ChatRoomKind)Convert.ToInt32(r.GetValue(1)),
-                r.IsDBNull(2) ? null : r.GetString(2), Members(r.GetValue(3)), r.IsDBNull(4) ? null : r.GetString(4),
-                DateTimeOffset.FromUnixTimeMilliseconds(Convert.ToInt64(r.GetValue(5))), Convert.ToInt32(r.GetValue(6)) != 0));
-        return list;
+        return await QueryAsync(c, "SELECT id, kind, name, members, created_by, updated_at, deleted FROM remoteman_chat_rooms",
+            r => new ChatRoom(r.Id(0), (ChatRoomKind)r.Int(1), r.TextOrNull(2), Members(r.GetValue(3)), r.TextOrNull(4), r.Time(5), r.Flag(6)), ct);
     }
 
     public async Task SaveChatRoomAsync(ChatRoom room, CancellationToken ct = default)
     {
         await using var c = await OpenAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
-        var args = new (string, object?)[]
-        {
-            ("@id", room.Id.ToString()), ("@kind", (int)room.Kind), ("@name", room.Name), ("@members", Members(room.Members)),
-            ("@by", room.CreatedBy), ("@at", room.UpdatedAt.ToUnixTimeMilliseconds()), ("@del", room.Deleted ? 1 : 0),
-        };
-        int n;
-        await using (var upd = Cmd(c, "UPDATE remoteman_chat_rooms SET kind=@kind, name=@name, members=@members, updated_at=@at, deleted=@del WHERE id=@id", tx, args))
-            n = await upd.ExecuteNonQueryAsync(ct);
-        if (n == 0)
-        {
-            await using var ins = Cmd(c, "INSERT INTO remoteman_chat_rooms (id, kind, name, members, created_by, updated_at, deleted) VALUES (@id, @kind, @name, @members, @by, @at, @del)", tx, args);
-            await ins.ExecuteNonQueryAsync(ct);
-        }
+        await UpsertAsync(c, tx,
+            "UPDATE remoteman_chat_rooms SET kind=@kind, name=@name, members=@members, updated_at=@at, deleted=@del WHERE id=@id",
+            "INSERT INTO remoteman_chat_rooms (id, kind, name, members, created_by, updated_at, deleted) VALUES (@id, @kind, @name, @members, @by, @at, @del)",
+            [
+                ("@id", room.Id.ToString()), ("@kind", (int)room.Kind), ("@name", room.Name), ("@members", Members(room.Members)),
+                ("@by", room.CreatedBy), ("@at", room.UpdatedAt.ToUnixTimeMilliseconds()), ("@del", room.Deleted ? 1 : 0),
+            ], ct);
         // Rooms change rarely; a chat signal makes the others reload their room list.
         await BumpChatAsync(c, tx, ct);
         await tx.CommitAsync(ct);
@@ -99,14 +80,8 @@ public abstract partial class SqlDataSource : IChatSource
 
     private async Task<long> BumpChatAsync(DbConnection c, DbTransaction tx, CancellationToken ct)
     {
-        long seq;
-        await using (var next = Cmd(c, NextCounterSql(2), tx))
-            seq = Convert.ToInt64(await next.ExecuteScalarAsync(ct));
-        if (AfterChatWriteSql is { } notify)
-        {
-            await using var nc = Cmd(c, notify, tx, ("@rev", seq));
-            await nc.ExecuteNonQueryAsync(ct);
-        }
+        var seq = await LongAsync(c, NextCounterSql(2), ct, tx);
+        if (AfterChatWriteSql is { } notify) await ExecAsync(c, notify, ct, tx, ("@rev", seq));
         return seq;
     }
 
@@ -125,16 +100,14 @@ public abstract partial class SqlDataSource : IChatSource
         await using var tx = await c.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         // The number is taken first: that locks the counter row, so two retries of one message can't both insert.
         var seq = await BumpChatAsync(c, tx, ct);
-        await using (var dup = Cmd(c, "SELECT seq FROM remoteman_chat_messages WHERE id = @id", tx, ("@id", m.Id.ToString())))
-            if (await dup.ExecuteScalarAsync(ct) is { } existing and not DBNull)
-            {
-                await tx.RollbackAsync(ct);
-                return m with { Seq = Convert.ToInt64(existing) };
-            }
-        await using (var ins = Cmd(c, "INSERT INTO remoteman_chat_messages (seq, id, room_id, sender, sent_at, body) VALUES (@seq, @id, @room, @sender, @at, @body)", tx,
+        if (await ScalarAsync(c, "SELECT seq FROM remoteman_chat_messages WHERE id = @id", ct, tx, ("@id", m.Id.ToString())) is { } existing)
+        {
+            await tx.RollbackAsync(ct);
+            return m with { Seq = Convert.ToInt64(existing) };
+        }
+        await ExecAsync(c, "INSERT INTO remoteman_chat_messages (seq, id, room_id, sender, sent_at, body) VALUES (@seq, @id, @room, @sender, @at, @body)", ct, tx,
             ("@seq", seq), ("@id", m.Id.ToString()), ("@room", m.RoomId.ToString()), ("@sender", m.Sender),
-            ("@at", m.SentAt.ToUnixTimeMilliseconds()), ("@body", m.Payload)))
-            await ins.ExecuteNonQueryAsync(ct);
+            ("@at", m.SentAt.ToUnixTimeMilliseconds()), ("@body", m.Payload));
         await tx.CommitAsync(ct);
         return m with { Seq = seq };
     }
@@ -142,30 +115,23 @@ public abstract partial class SqlDataSource : IChatSource
     public async Task<IReadOnlyList<StoredChatMessage>> GetChatMessagesAsync(long sinceSeq, CancellationToken ct = default)
     {
         await using var c = await OpenAsync(ct);
-        await using var cmd = Cmd(c, "SELECT seq, id, room_id, sender, sent_at, body FROM remoteman_chat_messages WHERE seq > @seq ORDER BY seq", null, ("@seq", sinceSeq));
-        var list = new List<StoredChatMessage>();
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct))
-            list.Add(new StoredChatMessage(Convert.ToInt64(r.GetValue(0)), Guid.Parse(r.GetString(1)), Guid.Parse(r.GetString(2)), r.GetString(3),
-                DateTimeOffset.FromUnixTimeMilliseconds(Convert.ToInt64(r.GetValue(4))), r.GetString(5)));
-        return list;
+        return await QueryAsync(c, "SELECT seq, id, room_id, sender, sent_at, body FROM remoteman_chat_messages WHERE seq > @seq ORDER BY seq",
+            r => new StoredChatMessage(r.Long(0), r.Id(1), r.Id(2), r.GetString(3), r.Time(4), r.GetString(5)), ct, ("@seq", sinceSeq));
     }
 
     public async Task<long> GetChatSeqAsync(CancellationToken ct = default)
     {
         await using var c = await OpenAsync(ct);
-        await using var cmd = Cmd(c, "SELECT rev FROM remoteman_meta WHERE id = 2");
-        return await cmd.ExecuteScalarAsync(ct) is { } v and not DBNull ? Convert.ToInt64(v) : 0;
+        return await LongAsync(c, "SELECT rev FROM remoteman_meta WHERE id = 2", ct);
     }
 
     public async Task<IReadOnlyDictionary<Guid, long>> GetChatReadsAsync(string user, CancellationToken ct = default)
     {
         await using var c = await OpenAsync(ct);
-        await using var cmd = Cmd(c, "SELECT room_id, last_read FROM remoteman_chat_reads WHERE user_name = @user", null, ("@user", user));
         var d = new Dictionary<Guid, long>();
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct))
-            if (Guid.TryParse(r.GetString(0), out var id)) d[id] = Convert.ToInt64(r.GetValue(1));
+        foreach (var (room, seq) in await QueryAsync(c, "SELECT room_id, last_read FROM remoteman_chat_reads WHERE user_name = @user",
+                     r => (r.GetString(0), r.Long(1)), ct, ("@user", user)))
+            if (Guid.TryParse(room, out var id)) d[id] = seq;
         return d;
     }
 
@@ -173,41 +139,29 @@ public abstract partial class SqlDataSource : IChatSource
     {
         await using var c = await OpenAsync(ct);
         var args = new (string, object?)[] { ("@user", user), ("@room", roomId.ToString()), ("@seq", seq) };
-        int n;
         // Never moves backwards (two PCs of the same person).
-        await using (var upd = Cmd(c, "UPDATE remoteman_chat_reads SET last_read = @seq WHERE user_name = @user AND room_id = @room AND last_read < @seq", null, args))
-            n = await upd.ExecuteNonQueryAsync(ct);
-        if (n > 0) return;
-        await using (var has = Cmd(c, "SELECT COUNT(*) FROM remoteman_chat_reads WHERE user_name = @user AND room_id = @room", null, args))
-            if (Convert.ToInt64(await has.ExecuteScalarAsync(ct)) > 0) return;
-        try
-        {
-            await using var ins = Cmd(c, "INSERT INTO remoteman_chat_reads (user_name, room_id, last_read) VALUES (@user, @room, @seq)", null, args);
-            await ins.ExecuteNonQueryAsync(ct);
-        }
+        if (await ExecAsync(c, "UPDATE remoteman_chat_reads SET last_read = @seq WHERE user_name = @user AND room_id = @room AND last_read < @seq", ct, null, args) > 0) return;
+        if (await LongAsync(c, "SELECT COUNT(*) FROM remoteman_chat_reads WHERE user_name = @user AND room_id = @room", ct, null, args) > 0) return;
+        try { await ExecAsync(c, "INSERT INTO remoteman_chat_reads (user_name, room_id, last_read) VALUES (@user, @room, @seq)", ct, null, args); }
         catch (DbException) when (!ct.IsCancellationRequested) { /* the other PC inserted it a moment ago */ }
     }
 
     public async Task<IReadOnlyList<string>> GetChatUsersAsync(CancellationToken ct = default)
     {
         await using var c = await OpenAsync(ct);
-        await using var cmd = Cmd(c, "SELECT DISTINCT user_name FROM remoteman_chat_reads");
-        var list = new List<string>();
-        await using var r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct)) list.Add(r.GetString(0));
-        return list;
+        return await QueryAsync(c, "SELECT DISTINCT user_name FROM remoteman_chat_reads", r => r.GetString(0), ct);
     }
 
     public async Task<int> DeleteChatMessagesAsync(DateTimeOffset before, CancellationToken ct = default)
     {
         await using var c = await OpenAsync(ct);
+        var cutoff = ("@at", (object?)before.ToUnixTimeMilliseconds());
         if (SupportsChatFiles)
         {
-            try { await using var files = Cmd(c, "DELETE FROM remoteman_chat_files WHERE sent_at < @at", null, ("@at", before.ToUnixTimeMilliseconds())); await files.ExecuteNonQueryAsync(ct); }
+            try { await ExecAsync(c, "DELETE FROM remoteman_chat_files WHERE sent_at < @at", ct, null, cutoff); }
             catch (DbException ex) when (IsPermissionDenied(ex)) { }
         }
-        await using var cmd = Cmd(c, "DELETE FROM remoteman_chat_messages WHERE sent_at < @at", null, ("@at", before.ToUnixTimeMilliseconds()));
-        try { return await cmd.ExecuteNonQueryAsync(ct); }
+        try { return await ExecAsync(c, "DELETE FROM remoteman_chat_messages WHERE sent_at < @at", ct, null, cutoff); }
         catch (DbException ex) when (IsPermissionDenied(ex)) { return 0; }
     }
 }

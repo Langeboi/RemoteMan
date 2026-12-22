@@ -42,8 +42,10 @@ public class PostgresFailoverTests
     [InlineData("Host=pg1,pg2:5433;Port=5432", "pg1:5432|pg2:5433")]
     [InlineData("Host=10.0.0.11", "10.0.0.11:5432")]
     [InlineData("Host=127.0.0.1:50123,127.0.0.1:50124", "127.0.0.1:50123|127.0.0.1:50124")]
+    [InlineData("Host=::1,[fd00::2],[fd00::3]:5433", "[::1]:5432|[fd00::2]:5432|[fd00::3]:5433")]
+    [InlineData("Host=/var/run/postgresql", "/var/run/postgresql")]
     public void HostListKeepsEachServersPort(string cs, string expected) =>
-        Assert.Equal(expected, string.Join("|", PostgresDataSource.HostEntries(new NpgsqlConnectionStringBuilder(cs))));
+        Assert.Equal(expected, string.Join("|", PostgresHosts.Entries(new NpgsqlConnectionStringBuilder(cs))));
 
     /// <summary>
     /// With a real server (REMOTEMAN_TEST_PG): a data source whose first server is down opens straight away on the
@@ -54,7 +56,7 @@ public class PostgresFailoverTests
     {
         if (Environment.GetEnvironmentVariable("REMOTEMAN_TEST_PG") is not { } cs) return;
         var b = new NpgsqlConnectionStringBuilder(cs);
-        var live = PostgresDataSource.HostEntries(b)[0];
+        var live = PostgresHosts.Entries(b)[0];
         b.Host = "127.0.0.1:1," + live;   // nothing listens on port 1
         b.TargetSessionAttributes = "primary";
         var source = new PostgresDataSource(b.ConnectionString, pollMs: 60_000);
