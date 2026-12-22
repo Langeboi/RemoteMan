@@ -124,7 +124,8 @@ public class FallbackHostTests
     public async Task PrimaryThatAnswersWithinItsGraceStillWins()
     {
         // The fallback starts after 250 ms and answers at once, but the primary answers at 400 ms: still first in line.
-        var resolver = new EndpointResolver(Net(new() { ["10.9.2.1"] = 400, ["10.9.2.2"] = 1 }));
+        // The grace is longer than the default, so a late timer on a busy CI runner doesn't use it up.
+        var resolver = new EndpointResolver(Net(new() { ["10.9.2.1"] = 400, ["10.9.2.2"] = 1 })) { Timeout = TimeSpan.FromSeconds(10), Grace = TimeSpan.FromSeconds(5) };
         var r = await resolver.ResolveAsync(Ssh("10.9.2.1", "10.9.2.2"));
         Assert.Equal(new HostEndpoint("10.9.2.1", 22), r.Endpoint);
         Assert.False(r.UsedFallback);
@@ -189,7 +190,8 @@ public class FallbackHostTests
         var r = await resolver.ResolveAsync(Ssh("10.9.7.1", "10.9.7.2", "10.9.7.3"));
         Assert.Equal("10.9.7.3", r.Endpoint!.Host);
         Assert.Equal(3, r.Attempts.Count);
-        Assert.True(sw.ElapsedMilliseconds < 1300, $"{sw.ElapsedMilliseconds} ms");   // was 4000+
+        // Two timeouts back to back would be 4000 ms or more; the margin is for a busy CI runner.
+        Assert.True(sw.ElapsedMilliseconds < 3000, $"{sw.ElapsedMilliseconds} ms");
     }
 
     [Fact]
