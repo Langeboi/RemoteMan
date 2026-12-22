@@ -2,8 +2,9 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:RemoteMan.App"
-             xmlns:vm="clr-namespace:RemoteMan.App.ViewModels"
+             xmlns:vm="clr-namespace:RemoteMan.App.ViewModels;assembly=RemoteMan.Client"
              xmlns:views="clr-namespace:RemoteMan.App.Views"
+             xmlns:charts="clr-namespace:RemoteMan.App.Views;assembly=RemoteMan.Client"
              Background="{StaticResource Bg}">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolVis" />
@@ -185,7 +186,7 @@
         </Border>
         <ContentControl Content="{Binding EntryInfo}" Focusable="False" />
     </DockPanel>
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
+    <ScrollViewer views:SmoothScroll.IsEnabled="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
                   Visibility="{Binding ShowingEntry, Converter={StaticResource InvBoolVis}}">
         <StackPanel Margin="20,18,8,10">
             <!-- Heading: data source, state, buttons -->
@@ -525,7 +526,7 @@
                                     <views:DonutChart Width="104" Height="104" Slices="{Binding BackupSlices}" CenterLabel="devices" VerticalAlignment="Top" />
                                     <ItemsControl ItemsSource="{Binding BackupSlices}" Focusable="False" Margin="12,0,0,0" Width="114" VerticalAlignment="Center">
                                         <ItemsControl.ItemTemplate>
-                                            <DataTemplate DataType="{x:Type views:ChartSlice}">
+                                            <DataTemplate DataType="{x:Type charts:ChartSlice}">
                                                 <DockPanel Margin="0,2" ToolTip="{Binding Note}">
                                                     <Border Width="9" Height="9" CornerRadius="2" Background="{Binding Brush}" Margin="0,0,7,0" VerticalAlignment="Center" />
                                                     <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" Style="{StaticResource MutedText}" FontSize="12" Margin="6,0,0,0" />

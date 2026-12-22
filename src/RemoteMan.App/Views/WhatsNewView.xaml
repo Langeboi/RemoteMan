@@ -1,7 +1,7 @@
 <UserControl x:Class="RemoteMan.App.Views.WhatsNewView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:vm="clr-namespace:RemoteMan.App.ViewModels"
+             xmlns:vm="clr-namespace:RemoteMan.App.ViewModels;assembly=RemoteMan.Client"
              Background="{StaticResource Bg}">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolVis" />

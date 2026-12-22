@@ -13,6 +13,13 @@ public static class WinBoxLauncher
 
     public static string? FindExe()
     {
+        if (OperatingSystem.IsLinux())
+        {
+            // WinBox 4 has a native Linux build ("WinBox" in MikroTik's zip, "winbox" from the AUR/Flathub).
+            return Linux.LinuxTools.Find("WinBox", "winbox", "com.mikrotik.WinBox", Path.Combine(Path.GetDirectoryName(LocalCopy)!, "WinBox"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "WinBox"),
+                "/opt/winbox/WinBox", "/opt/WinBox/WinBox");
+        }
         var names = new[] { "winbox64.exe", "winbox.exe", "WinBox.exe" };
         var dirs = new List<string>
         {
@@ -34,9 +41,14 @@ public static class WinBoxLauncher
         return null;
     }
 
+    /// <summary>Only the Windows build has a fixed download address; on Linux the download page opens instead.</summary>
+    public static bool CanDownload => !OperatingSystem.IsLinux();
+    public const string LinuxDownloadPage = "https://mikrotik.com/download/winbox";
+
     /// <summary>Downloads winbox64.exe from MikroTik into RemoteMan's tools folder.</summary>
     public static async Task<string> DownloadAsync(CancellationToken ct = default)
     {
+        if (!CanDownload) throw new PlatformNotSupportedException("Download WinBox for Linux from " + LinuxDownloadPage);
         Directory.CreateDirectory(Path.GetDirectoryName(LocalCopy)!);
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
         var bytes = await http.GetByteArrayAsync(DownloadUrl, ct);

@@ -232,7 +232,11 @@ public partial class ChatPanel : UserControl
             else if (!Clipboard.ContainsText() && Clipboard.ContainsImage() && Clipboard.GetImage() is { } img)
             {
                 e.Handled = true;
-                _ = _vm.SendClipboardImageAsync(img);
+                var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(img));
+                using var ms = new System.IO.MemoryStream();
+                enc.Save(ms);
+                _ = _vm.SendClipboardImageAsync(ms.ToArray(), img.PixelWidth, img.PixelHeight);
             }
         }
         catch (Exception) { /* clipboard busy: paste as usual */ }

@@ -20,9 +20,18 @@ public static class ExternalBrowser
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
             throw new ArgumentException($"\"{url}\" is not a web address.");
 
-        if (kind is BrowserKind.SystemDefault or BrowserKind.Embedded or BrowserKind.Firefox)
+        if (kind is BrowserKind.SystemDefault or BrowserKind.Embedded
+            || (kind == BrowserKind.Firefox && !OperatingSystem.IsLinux()))
         {
-            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+            if (OperatingSystem.IsLinux()) Linux.LinuxTools.Open(uri.AbsoluteUri);
+            else Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+            return;
+        }
+        if (kind == BrowserKind.Firefox)
+        {
+            // Firefox has no switch to skip certificate errors; it opens the page in a new window as it is.
+            var ff = FindExe(kind) ?? throw new BrowserNotInstalledException(kind);
+            Process.Start(new ProcessStartInfo(ff) { UseShellExecute = false, ArgumentList = { "--new-window", uri.AbsoluteUri } });
             return;
         }
         var exe = FindExe(kind) ?? throw new BrowserNotInstalledException(kind);
@@ -49,6 +58,7 @@ public static class ExternalBrowser
             BrowserKind.Brave => ("brave.exe", new[] { @"BraveSoftware\Brave-Browser\Application" }),
             _ => (null, Array.Empty<string>()),
         };
+        if (OperatingSystem.IsLinux()) return FindLinuxExe(kind);
         if (name is null || !OperatingSystem.IsWindows()) return null;
 
         // 1. App Paths (where installers normally register).
@@ -85,6 +95,16 @@ public static class ExternalBrowser
         return null;
     }
 
+    /// <summary>Linux: the distro packages' launcher names, Flatpak exports and Snap.</summary>
+    private static string? FindLinuxExe(BrowserKind kind) => kind switch
+    {
+        BrowserKind.Chrome => Linux.LinuxTools.Find("google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "com.google.Chrome", "org.chromium.Chromium"),
+        BrowserKind.Edge => Linux.LinuxTools.Find("microsoft-edge-stable", "microsoft-edge", "com.microsoft.Edge"),
+        BrowserKind.Brave => Linux.LinuxTools.Find("brave-browser", "brave", "brave-browser-stable", "com.brave.Browser"),
+        BrowserKind.Firefox => Linux.LinuxTools.Find("firefox", "firefox-esr", "org.mozilla.firefox"),
+        _ => null,
+    };
+
     /// <summary>Path from a registry value such as "C:\\x\\chrome.exe" --single-argument -url "%1"; null when missing.</summary>
     private static string? Exe(string? value)
     {
@@ -98,7 +118,7 @@ public static class ExternalBrowser
     }
 }
 
-public sealed class BrowserNotInstalledException(BrowserKind kind) : Exception($"{BrowserInstaller.DisplayName(kind)} isn't installed on this PC.")
+public sealed class BrowserNotInstalledException(BrowserKind kind) : Exception($"{BrowserInstaller.DisplayName(kind)} isn't installed on this computer.")
 {
     public BrowserKind Browser { get; } = kind;
 }
@@ -110,6 +130,12 @@ public static class WingetInstaller
 
     public static async Task<Result> InstallAsync(string wingetId, string downloadPage, Func<bool> isInstalled, CancellationToken ct = default)
     {
+        if (OperatingSystem.IsLinux())
+        {
+            // Browsers come from the distro (apt/pacman) or the vendor's repository: the vendor's page explains both.
+            try { Linux.LinuxTools.Open(downloadPage); return Result.DownloadPageOpened; }
+            catch (Exception) { return Result.Failed; }
+        }
         try
         {
             var psi = new ProcessStartInfo("winget") { UseShellExecute = false, CreateNoWindow = true };
@@ -141,6 +167,7 @@ public static class BrowserInstaller
         BrowserKind.Chrome => "Google Chrome",
         BrowserKind.Edge => "Microsoft Edge",
         BrowserKind.Brave => "Brave",
+        BrowserKind.Firefox => "Firefox",
         _ => kind.ToString(),
     };
 
@@ -148,7 +175,8 @@ public static class BrowserInstaller
     {
         BrowserKind.Chrome => ("Google.Chrome", "https://www.google.com/chrome/"),
         BrowserKind.Edge => ("Microsoft.Edge", "https://www.microsoft.com/edge/download"),
-        BrowserKind.Brave => ("Brave.Brave", "https://brave.com/download/"),
+        BrowserKind.Brave => ("Brave.Brave", OperatingSystem.IsLinux() ? "https://brave.com/linux/" : "https://brave.com/download/"),
+        BrowserKind.Firefox => ("Mozilla.Firefox", "https://www.mozilla.org/firefox/new/"),
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
 

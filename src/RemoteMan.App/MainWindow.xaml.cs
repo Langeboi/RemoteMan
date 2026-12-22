@@ -75,7 +75,7 @@ public partial class MainWindow : Window
         SetUpNotices();
 
         // AI apps (Claude, VS Code…) reach RemoteMan over MCP while switched on in the AI box.
-        _ai = new McpViewModel(settings, _vm, Dispatcher) { StatusMessage = m => _vm.Message = m };
+        _ai = new McpViewModel(settings, _vm) { StatusMessage = m => _vm.Message = m };
         Closed += (_, _) => _ai.Dispose();
         _vm.RevealRequested += (_, node) => Dispatcher.BeginInvoke(() => RevealInTree(node), System.Windows.Threading.DispatcherPriority.Loaded);
         _vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.PanelMode)) SyncRail(); };

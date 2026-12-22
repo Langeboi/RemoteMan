@@ -1,0 +1,106 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:RemoteMan.App.ViewModels;assembly=RemoteMan.Client"
+             xmlns:v="clr-namespace:RemoteMan.Desktop.Views"
+             xmlns:s="clr-namespace:RemoteMan.Desktop.Views.Sessions"
+             x:Class="RemoteMan.Desktop.Views.Sessions.DashboardView"
+             x:DataType="vm:DashboardViewModel" Background="{DynamicResource Bg}">
+  <UserControl.Resources>
+    <DataTemplate x:Key="EntryRow" x:DataType="vm:DashEntry">
+      <Border Background="Transparent" Padding="0,4" Cursor="Hand" ToolTip.Tip="Double-click to connect" DoubleTapped="OnEntryDoubleTapped">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Right" Text="{Binding Side}" Classes="faint" FontSize="11" VerticalAlignment="Center" />
+          <Path DockPanel.Dock="Left" Classes="icon" Margin="0,0,10,0" Data="{Binding Tag, Converter={x:Static v:Conv.KindGlyph}}" />
+          <StackPanel>
+            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+            <TextBlock Text="{Binding Detail}" Classes="muted" FontSize="11" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+        </DockPanel>
+      </Border>
+    </DataTemplate>
+  </UserControl.Resources>
+  <Panel>
+    <ScrollViewer IsVisible="{Binding !ShowingEntry}" v:SmoothScroll.IsEnabled="True">
+      <StackPanel Margin="20,18" Spacing="14">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Ellipse Width="8" Height="8" Fill="{DynamicResource Ok}" IsVisible="{Binding SourceOk}" />
+            <Ellipse Width="8" Height="8" Fill="{DynamicResource Warn}" IsVisible="{Binding !SourceOk}" />
+            <TextBlock Classes="muted"><Run Text="{Binding SourceName}" /><Run Text=" · " /><Run Text="{Binding SourceState}" /></TextBlock>
+          </StackPanel>
+          <TextBlock Text="Dashboard" FontSize="20" FontWeight="SemiBold" Classes="strong" />
+        </DockPanel>
+        <ItemsControl ItemsSource="{Binding Tiles}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:DashTile">
+              <Border Classes="card" Margin="0,0,10,0">
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="cap" Text="{Binding Label}" />
+                  <TextBlock Text="{Binding Value}" FontSize="22" FontWeight="SemiBold" Classes="strong" />
+                  <TextBlock Text="{Binding Sub}" Classes="muted" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Grid ColumnDefinitions="*,14,*">
+          <Border Classes="card">
+            <StackPanel>
+              <TextBlock Classes="cap" Text="FAVORITES" Margin="0,0,0,8" />
+              <TextBlock Text="Star an entry to keep it here." Classes="muted" IsVisible="{Binding !HasFavorites}" />
+              <ItemsControl ItemsSource="{Binding Favorites}" ItemTemplate="{StaticResource EntryRow}" />
+            </StackPanel>
+          </Border>
+          <Border Grid.Column="2" Classes="card">
+            <StackPanel>
+              <TextBlock Classes="cap" Text="RECENT" Margin="0,0,0,8" />
+              <TextBlock Text="Entries you open show up here." Classes="muted" IsVisible="{Binding !HasRecent}" />
+              <ItemsControl ItemsSource="{Binding Recent}" ItemTemplate="{StaticResource EntryRow}" />
+            </StackPanel>
+          </Border>
+        </Grid>
+        <Border Classes="card" IsVisible="{Binding ZabbixOn}">
+          <StackPanel>
+            <DockPanel Margin="0,0,0,8">
+              <TextBlock DockPanel.Dock="Right" Text="{Binding ZabbixMeta}" Classes="faint" FontSize="11" />
+              <TextBlock Classes="cap" Text="ZABBIX PROBLEMS" />
+            </DockPanel>
+            <ItemsControl ItemsSource="{Binding Problems}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:DashProblem">
+                  <DockPanel Height="24">
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding Age}" Classes="faint" FontSize="11" VerticalAlignment="Center" />
+                    <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis"><Run Text="{Binding Name}" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding Where}" /></TextBlock>
+                  </DockPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+        <Border Classes="card" IsVisible="{Binding HasFolders}">
+          <StackPanel>
+            <TextBlock Classes="cap" Text="LARGEST FOLDERS" Margin="0,0,0,8" />
+            <ItemsControl ItemsSource="{Binding Folders}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:DashBar">
+                  <Grid ColumnDefinitions="200,*,50" Height="22">
+                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <ProgressBar Grid.Column="1" Minimum="0" Maximum="1" Value="{Binding Fraction}" Height="6" MinHeight="6" VerticalAlignment="Center"
+                                 Foreground="{DynamicResource Accent}" Background="{DynamicResource Inset}" />
+                    <TextBlock Grid.Column="2" Text="{Binding Count}" HorizontalAlignment="Right" VerticalAlignment="Center" Classes="muted" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+        <TextBlock Text="{Binding Updated}" Classes="faint" FontSize="11" />
+      </StackPanel>
+    </ScrollViewer>
+    <DockPanel IsVisible="{Binding ShowingEntry}">
+      <Button DockPanel.Dock="Top" Classes="flat" Content="‹ Back to dashboard" Margin="12,8,0,0" HorizontalAlignment="Left" Command="{Binding BackToDashboardCommand}" />
+      <s:OverviewView DataContext="{Binding EntryInfo}" />
+    </DockPanel>
+  </Panel>
+</UserControl>

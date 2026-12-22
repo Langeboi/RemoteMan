@@ -11,6 +11,8 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // The shared view models reach the clipboard, timers and dialogs through this.
+        RemoteMan.App.Platform.Ui.Platform = new WpfPlatform();
         // No settings file yet: this is the first start on this PC (for this Windows user).
         var firstRun = !System.IO.File.Exists(AppPaths.Settings);
         var settings = AppSettings.Load();

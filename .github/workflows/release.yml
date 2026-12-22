@@ -169,3 +169,40 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release edit ${{ env.TAG }} --repo ${{ github.repository }} --notes-file release-notes.md
+
+  # Linux packages for the same release: the .deb, the Arch package and PKGBUILD, and the plain archive.
+  linux:
+    needs: [prepare, release]
+    if: needs.prepare.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: What's new list
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 build/changelog.py --version ${{ env.VERSION }}
+      - name: Debian package and archive
+        env:
+          AVALONIA_TELEMETRY_OPTOUT: 1
+        run: build/linux/package.sh ${{ env.VERSION }} dist ${{ env.TAG }}
+      - name: Arch package
+        run: |
+          docker run --rm -v "$PWD/dist:/dist" archlinux:base-devel bash -euc '
+            useradd -m builder
+            cp /dist/PKGBUILD /dist/*.tar.gz /home/builder/
+            chown -R builder /home/builder
+            su builder -c "cd ~ && makepkg -f --nodeps --skipinteg --noconfirm"
+            cp /home/builder/*.pkg.tar.zst /dist/'
+      - name: Add to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ env.TAG }}" dist/* --repo "${{ github.repository }}" --clobber

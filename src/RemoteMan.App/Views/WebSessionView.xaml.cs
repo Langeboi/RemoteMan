@@ -54,7 +54,7 @@ public partial class WebSessionView : UserControl
         // The setting lives on the browser profile, so it is set again on every tab that opens.
         void ApplyScheme()
         {
-            try { core.Profile.PreferredColorScheme = WebTheme.ToWebView(vm.Settings.ColorScheme); }
+            try { core.Profile.PreferredColorScheme = WebThemeWebView2.ToWebView(vm.Settings.ColorScheme); }
             catch (Exception) { /* tab already closed, or a runtime too old for the setting */ }
         }
         ApplyScheme();

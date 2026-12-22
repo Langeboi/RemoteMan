@@ -122,3 +122,61 @@ jobs:
         with:
           name: remoteman-win-x64
           path: publish
+
+  # The Linux app (src/RemoteMan.Desktop, Avalonia): tests on Linux, then the .deb, the Arch package and the plain
+  # archive. Pushes to the test branch add them to the test release the windows job just published.
+  linux:
+    needs: windows
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Test build version
+        run: echo "VERSION=$(dotnet msbuild src/RemoteMan.App -getProperty:Version)-ci.${{ github.run_number }}" >> "$GITHUB_ENV"
+
+      # FreeRDP and an X server for the tests that run the real RDP client; dpkg-deb comes with the runner.
+      - name: Linux tools
+        run: sudo apt-get update -q && sudo apt-get install -y -q freerdp3-x11 xvfb libsecret-tools
+
+      - name: What's new list
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 build/changelog.py --version ${{ env.VERSION }}
+
+      - run: dotnet build tests/RemoteMan.Tests -c Release
+      - run: xvfb-run -a dotnet test tests/RemoteMan.Tests -c Release --no-build
+
+      - name: Debian package and archive
+        env:
+          AVALONIA_TELEMETRY_OPTOUT: 1
+        run: build/linux/package.sh ${{ env.VERSION }} dist test-${{ env.VERSION }}
+
+      # makepkg won't run on Ubuntu: the pacman package is built in an Arch container from the same archive.
+      - name: Arch package
+        run: |
+          docker run --rm -v "$PWD/dist:/dist" archlinux:base-devel bash -euc '
+            useradd -m builder
+            cp /dist/PKGBUILD /dist/*.tar.gz /home/builder/
+            chown -R builder /home/builder
+            su builder -c "cd ~ && makepkg -f --nodeps --skipinteg --noconfirm"
+            cp /home/builder/*.pkg.tar.zst /dist/'
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: remoteman-linux-${{ env.VERSION }}
+          path: dist/*
+          compression-level: 0
+
+      - name: Add to the test release
+        if: github.event_name == 'push' && github.ref_name == env.TEST_BRANCH
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "test-${{ env.VERSION }}" dist/* --repo "${{ github.repository }}" --clobber

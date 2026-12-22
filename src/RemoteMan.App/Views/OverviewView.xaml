@@ -2,7 +2,8 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:RemoteMan.App"
-             xmlns:vm="clr-namespace:RemoteMan.App.ViewModels"
+             xmlns:vm="clr-namespace:RemoteMan.App.ViewModels;assembly=RemoteMan.Client"
+             xmlns:views="clr-namespace:RemoteMan.App.Views"
              Background="{StaticResource Bg}">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolVis" />
@@ -169,7 +170,7 @@
         </Style>
     </UserControl.Resources>
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+    <ScrollViewer views:SmoothScroll.IsEnabled="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
         <StackPanel Margin="24,20,24,24" MaxWidth="1100" HorizontalAlignment="Stretch">
 
             <!-- Header: big icon, name, kind and folder, tags; actions on the right -->
