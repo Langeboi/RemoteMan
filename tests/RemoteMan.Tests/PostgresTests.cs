@@ -13,6 +13,34 @@ public class PostgresTests
 {
     private static readonly string? Cs = Environment.GetEnvironmentVariable("REMOTEMAN_TEST_PG");
 
+    /// <summary>Several people opening a brand-new database at once all get in. Uses its own empty schemas.</summary>
+    [Fact]
+    public async Task ManyCanOpenANewDatabaseAtTheSameMoment()
+    {
+        if (Cs is null) return;
+        await using var admin = new Npgsql.NpgsqlConnection(Cs);
+        await admin.OpenAsync();
+        for (var round = 0; round < 5; round++)
+        {
+            var schema = "rm_race_" + Guid.NewGuid().ToString("N")[..8];
+            await using (var create = new Npgsql.NpgsqlCommand($"CREATE SCHEMA {schema}", admin)) await create.ExecuteNonQueryAsync();
+            var cs = new Npgsql.NpgsqlConnectionStringBuilder(Cs) { SearchPath = schema }.ConnectionString;
+            var sources = Enumerable.Range(0, 8).Select(_ => new PostgresDataSource(cs, pollMs: 60_000)).ToList();
+            try
+            {
+                await Task.WhenAll(sources.Select(s => Task.Run(() => s.InitializeAsync())));
+                Assert.All(sources, s => Assert.True(!s.IsReadOnly && s.SupportsSharing && s.SupportsSettings && s.SupportsChatFiles));
+                Assert.Empty(await sources[0].LoadAllAsync());
+            }
+            finally
+            {
+                foreach (var s in sources) await s.DisposeAsync();
+                await using var drop = new Npgsql.NpgsqlCommand($"DROP SCHEMA {schema} CASCADE", admin);
+                await drop.ExecuteNonQueryAsync();
+            }
+        }
+    }
+
     [Fact]
     public async Task UsersAreDatabaseLoginsAndChangesArrivePushed()
     {

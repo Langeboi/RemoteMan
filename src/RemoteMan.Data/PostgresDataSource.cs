@@ -295,6 +295,11 @@ public sealed class PostgresDataSource : SqlDataSource
     protected override bool IsServerReadOnly(DbException ex) =>
         ex is PostgresException { SqlState: PostgresErrorCodes.ReadOnlySqlTransaction };
 
+    // CREATE ... IF NOT EXISTS isn't safe against another client creating the same thing: PostgreSQL checks first and
+    // then fails on its own catalog ("duplicate key value violates unique constraint pg_type_typname_nsp_index").
+    protected override bool IsSetUpRace(DbException ex) =>
+        ex is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.DuplicateTable or PostgresErrorCodes.DuplicateObject };
+
     protected override string? ServerNowSql => "SELECT CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000 AS BIGINT)";
     protected override string NextCounterSql(int id) => $"UPDATE remoteman_meta SET rev = rev + 1 WHERE id = {id} RETURNING rev";
     protected override string? AfterEntryWriteSql => $"SELECT pg_notify('{Channel}', 'e:' || @rev::text)";

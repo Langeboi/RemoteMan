@@ -111,12 +111,12 @@ public abstract partial class SqlDataSource : IDataSource
         var denied = false;
         foreach (var sql in SchemaStatements)
         {
-            try { await ExecAsync(c, sql, ct); }
+            try { await SetUpAsync(c, sql, ct); }
             catch (DbException ex) when (IsPermissionDenied(ex)) { denied = true; }
         }
         foreach (var (sql, ignore) in MigrationStatements)
         {
-            try { await ExecAsync(c, sql, ct); }
+            try { await SetUpAsync(c, sql, ct); }
             catch (DbException ex) when (ignore || IsPermissionDenied(ex)) { denied |= !ignore; }
         }
         if (ShareTableSql is { } shares) SharesReady = await EnsureTableAsync(c, "remoteman_shares", shares, ct);
@@ -126,6 +126,24 @@ public abstract partial class SqlDataSource : IDataSource
         if (CurrentUserSql is { } who) DatabaseUser = (await ScalarAsync(c, who, ct))?.ToString();
         await InitializeSettingsAsync(c, ct);
         await InitializeChatFilesAsync(c, ct);
+    }
+
+    /// <summary>
+    /// Whether a set-up statement failed only because another client was making the same table at that moment.
+    /// </summary>
+    protected virtual bool IsSetUpRace(DbException ex) => false;
+
+    /// <summary>
+    /// Runs one set-up statement. They all do nothing when their work is done already, so after losing a race with
+    /// another client the statement is simply run again.
+    /// </summary>
+    private async Task SetUpAsync(DbConnection c, string sql, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try { await ExecAsync(c, sql, ct); return; }
+            catch (DbException ex) when (attempt < 5 && IsSetUpRace(ex)) { await Task.Delay(50 * attempt, ct); }
+        }
     }
 
     private const string SelectColumns = "id, parent_id, kind, name, payload, revision, updated_at, updated_by, deleted, created_at, created_by";
