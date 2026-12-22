@@ -76,6 +76,10 @@ public sealed class MySqlDataSource : SqlDataSource
     // USER() is the name the client logged in with (CURRENT_USER() may be a wildcard account).
     protected override string? CurrentUserSql => "SELECT SUBSTRING_INDEX(USER(), '@', 1)";
 
+    // A login without the right to do this ("CREATE/UPDATE command denied to user"): the source then works read-only.
+    protected override bool IsPermissionDenied(DbException ex) =>
+        ex is MySqlException { ErrorCode: MySqlErrorCode.TableAccessDenied or MySqlErrorCode.ColumnAccessDenied };
+
     // LAST_INSERT_ID(expr) stores the value per-connection, so this is race free.
     protected override string? ServerNowSql => "SELECT CAST(UNIX_TIMESTAMP(NOW(3)) * 1000 AS SIGNED)";
     protected override string NextCounterSql(int id) => $"UPDATE remoteman_meta SET rev = LAST_INSERT_ID(rev + 1) WHERE id = {id}; SELECT LAST_INSERT_ID();";
